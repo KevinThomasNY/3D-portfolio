@@ -16,10 +16,23 @@ const MAX_HORIZONTAL_SHIFT = 0.025;
 // Mirrors the approved Blender render's camera-to-target direction after the
 // Blender Z-up to glTF Y-up coordinate conversion.
 const FRONT_CAMERA_POSITION = [-0.36, 0.61, 2.25];
+const INACTIVE_SWITCH_LED_COUNT = 12;
 const SWITCH_LED_NAMES = Array.from(
   { length: 16 },
   (_, index) => `Switch_LED_${String(index + 1).padStart(2, "0")}`
 );
+const FIXED_INDICATORS = [
+  { name: "NAS_Power_LED", color: "#8ccaff", baseColor: "#2c668f", intensity: 0.85 },
+  { name: "NAS_Status_LED", color: "#5fb7ff", baseColor: "#16476d", intensity: 0.32 },
+  {
+    name: "Router_Status_LED",
+    color: "#f4f8ff",
+    baseColor: "#d7e4ee",
+    intensity: 0.75,
+  },
+  { name: "UPS_Display", color: "#4bb8e8", baseColor: "#0b5270", intensity: 0.68 },
+  { name: "UPS_Power_LED", color: "#76bdff", baseColor: "#2c6e9f", intensity: 0.58 },
+];
 
 function configureIndicator(object, color, baseColor, intensity) {
   if (!object?.isMesh) return null;
@@ -69,14 +82,16 @@ function HomelabModel({ pointer, reducedMotion, onReady }) {
     const center = bounds.getCenter(new THREE.Vector3());
     const minimumY = bounds.min.y - center.y;
 
-    const switchMaterials = SWITCH_LED_NAMES.map((name, index) =>
-      configureIndicator(
+    const switchMaterials = SWITCH_LED_NAMES.map((name, index) => {
+      const isInactive = index < INACTIVE_SWITCH_LED_COUNT;
+
+      return configureIndicator(
         clone.getObjectByName(name),
         "#55ef91",
-        index < 12 ? "#17231c" : "#1e6f42",
-        index < 12 ? 0 : 0.18
-      )
-    );
+        isInactive ? "#17231c" : "#1e6f42",
+        isInactive ? 0 : 0.18
+      );
+    });
 
     const nasDriveMaterials = ["NAS_Drive_LED_01", "NAS_Drive_LED_02"].map(
       (name) =>
@@ -88,24 +103,10 @@ function HomelabModel({ pointer, reducedMotion, onReady }) {
         )
     );
 
-    configureIndicator(
-      clone.getObjectByName("NAS_Power_LED"),
-      "#8ccaff",
-      "#2c668f",
-      0.85
-    );
-    configureIndicator(
-      clone.getObjectByName("NAS_Status_LED"),
-      "#5fb7ff",
-      "#16476d",
-      0.32
-    );
-    configureIndicator(
-      clone.getObjectByName("Router_Status_LED"),
-      "#f4f8ff",
-      "#d7e4ee",
-      0.75
-    );
+    for (const { name, color, baseColor, intensity } of FIXED_INDICATORS) {
+      configureIndicator(clone.getObjectByName(name), color, baseColor, intensity);
+    }
+
     const beelinkPowerLed = clone.getObjectByName("Beelink_Power_LED");
     if (beelinkPowerLed) {
       beelinkPowerLed.material = new THREE.MeshBasicMaterial({
@@ -118,25 +119,13 @@ function HomelabModel({ pointer, reducedMotion, onReady }) {
       beelinkPowerLed.position.z += 0.0028;
       beelinkPowerLed.scale.multiplyScalar(1.35);
     }
-    configureIndicator(
-      clone.getObjectByName("UPS_Display"),
-      "#4bb8e8",
-      "#0b5270",
-      0.68
-    );
-    configureIndicator(
-      clone.getObjectByName("UPS_Power_LED"),
-      "#76bdff",
-      "#2c6e9f",
-      0.58
-    );
 
     return { clone, center, minimumY, switchMaterials, nasDriveMaterials };
   }, [scene]);
 
   useEffect(() => {
     activity.current.switch = prepared.switchMaterials
-      .slice(12)
+      .slice(INACTIVE_SWITCH_LED_COUNT)
       .filter(Boolean)
       .map((material, index) =>
         createActivity(

@@ -1,4 +1,11 @@
 import "flowbite";
+import { githubProfileUrl, linkedInProfileUrl } from "../profileLinks";
+
+const sectionLinks = [
+  { href: "#projects", label: "Projects" },
+  { href: "#tech", label: "Technologies" },
+];
+
 export default function Navbar({ theme, toggleTheme }) {
   return (
     <nav className="sticky top-0  z-50 border-gray-200 bg-off-white dark:bg-dark-bg">
@@ -14,22 +21,18 @@ export default function Navbar({ theme, toggleTheme }) {
             onClick={toggleTheme}
             className="transform transition duration-1000 hover:rotate-180"
           >
-            {theme === "dark" ? (
-              <img
-                className="w-5 md:w-6"
-                src="./images/light_mode.png"
-                alt="light_mode"
-              />
-            ) : (
-              <img
-                className="w-5 md:w-6"
-                src="./images/dark_mode.png"
-                alt="light_mode"
-              />
-            )}
+            <img
+              className="w-5 md:w-6"
+              src={
+                theme === "dark"
+                  ? "./images/light_mode.png"
+                  : "./images/dark_mode.png"
+              }
+              alt="light_mode"
+            />
           </button>
           <a
-            href="https://github.com/KevinThomasNY"
+            href={githubProfileUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="ml-2 transition duration-200 ease-in-out hover:scale-110"
@@ -41,7 +44,7 @@ export default function Navbar({ theme, toggleTheme }) {
             />
           </a>
           <a
-            href="https://www.linkedin.com/in/kevin-thomas-ny/"
+            href={linkedInProfileUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="ml-2 transition duration-200 ease-in-out hover:scale-110"
@@ -80,24 +83,17 @@ export default function Navbar({ theme, toggleTheme }) {
           id="navbar-cta"
         >
           <ul className="mt-4 flex flex-col rounded-lg border border-gray-100 bg-gray-50 p-4 font-medium dark:border-gray-700 dark:bg-gray-800 md:mt-0 md:flex-row md:space-x-8 md:border-0 md:bg-off-white md:p-0 md:dark:bg-dark-bg">
-            <li>
-              <a
-                href="#projects"
-                className="block rounded py-2 pl-3 pr-4 hover:text-accent-green dark:text-white dark:hover:text-accent-green md:bg-transparent  md:p-0"
-                aria-current="page"
-              >
-                Projects
-              </a>
-            </li>
-            <li>
-              <a
-                href="#tech"
-                className="block rounded py-2 pl-3 pr-4 hover:text-accent-green dark:text-white dark:hover:text-accent-green md:bg-transparent  md:p-0"
-                aria-current="page"
-              >
-                Technologies
-              </a>
-            </li>
+            {sectionLinks.map(({ href, label }) => (
+              <li key={href}>
+                <a
+                  href={href}
+                  className="block rounded py-2 pl-3 pr-4 hover:text-accent-green dark:text-white dark:hover:text-accent-green md:bg-transparent  md:p-0"
+                  aria-current="page"
+                >
+                  {label}
+                </a>
+              </li>
+            ))}
           </ul>
         </div>
       </div>

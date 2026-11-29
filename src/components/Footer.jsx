@@ -1,3 +1,5 @@
+import { githubProfileUrl, linkedInProfileUrl } from "../profileLinks";
+
 export default function Footer() {
   return (
     <>
@@ -9,7 +11,7 @@ export default function Footer() {
           <ul className="mt-3 flex flex-wrap items-center text-sm font-medium sm:mt-0">
             <li>
               <a
-                href="https://github.com/KevinThomasNY"
+                href={githubProfileUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mr-4 hover:underline md:mr-6 "
@@ -19,7 +21,7 @@ export default function Footer() {
             </li>
             <li>
               <a
-                href="https://www.linkedin.com/in/kevin-thomas-ny/"
+                href={linkedInProfileUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mr-4 hover:underline md:mr-6"
