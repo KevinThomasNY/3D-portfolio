@@ -19,8 +19,8 @@ const projectsData = [
     githubLink:
       "https://github.com/KevinThomasNY/Contact-Information-Android-App-",
     liveLink: "https://contact-app-android.netlify.app/",
-    image: "./images/andriod_app.png",
-    alt: "Android Contact App screenshot",
+    image: "./images/android_app.jpg",
+    alt: "Android Contact App showing two locations on Google Maps",
   },
   {
     id: 3,
@@ -30,8 +30,8 @@ const projectsData = [
     technologies: ["React", "React-three-fiber", "Tailwind CSS"],
     githubLink: "https://github.com/KevinThomasNY/Winterhold-3D-Model",
     liveLink: "https://winterhold-3d-model.vercel.app/",
-    image: "./images/winterhold_model.png",
-    alt: "Winterhold University 3D model screenshot",
+    image: "./images/winterhold_model.jpg",
+    alt: "Winterhold University 3D model with twin towers and a cyan bridge",
   },
   {
     id: 4,
@@ -54,6 +54,7 @@ const projectsData = [
     liveLink: "https://v1.kevinthomas.app/",
     image: "./images/portfolio.png",
     alt: "Portfolio screenshot",
+    fullWidth: true,
   },
 ];
 
@@ -66,7 +67,7 @@ export default function Cards() {
           <div
             key={project.id}
             className={`w-full rounded-lg border border-gray-200 bg-white shadow dark:border-gray-900 dark:bg-dark-card ${
-              project.id === 5 ? "md:col-span-2" : ""
+              project.fullWidth ? "md:col-span-2" : ""
             }`}
           >
             <a
@@ -75,7 +76,9 @@ export default function Cards() {
               rel="noopener noreferrer"
             >
               <img
-                className="w-full rounded-t-lg"
+                className={`w-full rounded-t-lg ${
+                  project.fullWidth ? "" : "aspect-[8/5] object-cover"
+                }`}
                 src={project.image}
                 alt={project.alt}
               />
