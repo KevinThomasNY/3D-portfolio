@@ -26,7 +26,7 @@ const projectsData = [
     id: 3,
     name: "WinterHold University 3D Model",
     description:
-      "This 3D model was created using Blender for a System Design and Implementation class. You can use the mouse to rotate the Winterhold University model. The model includes a fan animation.",
+      "This 3D model was created using Blender for a System Design and Implementation class. You can use the mouse to rotate the Winterhold University model. The model features animated fans, a flowing waterfall, and ambient lighting.",
     technologies: ["React", "React-three-fiber", "Tailwind CSS"],
     githubLink: "https://github.com/KevinThomasNY/Winterhold-3D-Model",
     liveLink: "https://winterhold-3d-model.vercel.app/",
