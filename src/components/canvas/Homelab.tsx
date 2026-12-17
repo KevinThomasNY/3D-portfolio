@@ -7,7 +7,7 @@ import {
   useGLTF,
 } from "@react-three/drei";
 import * as THREE from "three";
-import { isMesh } from "../../utils/three";
+import { isMesh } from "../../utils/sceneGraph";
 
 // Pointer position over the stage, from -1 to 1 on each axis.
 export interface PointerOffset {

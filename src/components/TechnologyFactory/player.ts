@@ -21,7 +21,7 @@ import { features } from "./features";
 import { jobs, wrap } from "./jobs";
 import type { Channel, Pose, QrBox, StagePoint } from "./types";
 import type { Theme } from "../../types";
-import { isMesh, isSkinnedMesh } from "../../utils/three";
+import { isMesh, isSkinnedMesh } from "../../utils/sceneGraph";
 
 export interface PlayerOptions {
   job: number;
