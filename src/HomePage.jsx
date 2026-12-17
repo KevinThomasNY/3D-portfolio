@@ -5,6 +5,7 @@ import Projects from "./components/Projects";
 import Cards from "./components/Cards";
 import Contact from "./components/Contact";
 import Technologies from "./components/Technologies";
+import TechnologyFactory from "./components/TechnologyFactory";
 import Footer from "./components/Footer";
 
 export default function HomePage() {
@@ -33,6 +34,7 @@ export default function HomePage() {
         <Projects theme={theme} />
         <Cards />
         <Technologies />
+        <TechnologyFactory theme={theme} />
         <Contact theme={theme} />
         <Footer />
       </div>

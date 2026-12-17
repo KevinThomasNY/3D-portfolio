@@ -1,0 +1,402 @@
+import {
+  AnimationMixer,
+  LoopOnce,
+  OrthographicCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { createResolution } from "./resolution";
+import { createStudio } from "./studio";
+import { createTransition } from "./transition";
+import { jobs, wrap } from "./jobs";
+
+const SHOWCASE = 210;
+const HOLD_START = 196;
+const HOLD_END = 270;
+
+function releaseModel(root) {
+  const resources = new Set();
+  root.traverse((part) => {
+    if (!part.isMesh) return;
+    resources.add(part.geometry);
+    resources.add(part.material);
+    if (part.skeleton) resources.add(part.skeleton);
+    for (const value of Object.values(part.material)) {
+      if (value?.isTexture) resources.add(value);
+    }
+  });
+  for (const resource of resources) {
+    resource.dispose();
+    resource.source?.data?.close?.();
+  }
+}
+
+// A player owns exactly one canvas. React only receives changes to the caption
+// and loading state. Animation and hover do not update the component tree.
+export function createPlayer(
+  canvas,
+  { job, paused, theme, onJob, onReady, onFailure, onQr }
+) {
+  const mobile = window.innerWidth < 640;
+  const interval = 1000 / (mobile ? 24 : 30);
+  let resolution;
+  const scene = new Scene();
+  const camera = new OrthographicCamera(-0.416, 0.416, 0.22, -0.22, 0.05, 4);
+  camera.position.set(0.376, 0.613638, 1.931852);
+  camera.rotation.x = -Math.PI / 12;
+
+  let renderer, mixer, root, studio, transition, eyes, key;
+  let ready = false,
+    presented = false,
+    disposed = false,
+    visible = false;
+  let endFrame;
+  let frame = jobs[job].start + SHOWCASE;
+  let raf = 0,
+    previous = 0,
+    due = 0,
+    wake = 0,
+    holdStart = 0;
+  let pointer = null;
+  // The carton QR is a small easter egg. Track it against the last drawn frame.
+  let probe = null,
+    hovered = null,
+    carton;
+  const labels = [];
+  const corner = new Vector3();
+  const pose = { x: 0, y: 0, key: 0, wheel: 0, turn: 0, press: 0 };
+  const target = { ...pose };
+  const channels = Object.keys(target);
+  const controller = new AbortController();
+  const { signal } = controller;
+
+  function canDraw() {
+    return ready && visible && !document.hidden && !disposed;
+  }
+  function draw() {
+    mixer.setTime(Math.min(frame, endFrame - 1.001) / 30);
+    const x = eyes.position.x,
+      y = eyes.position.y;
+    const local = frame - jobs[job].start;
+    if (local >= HOLD_START && local < HOLD_END) {
+      eyes.position.x += pose.x;
+      eyes.position.y += pose.y;
+    }
+    key.position.z = 0.087 - pose.press * 0.0026;
+    studio.update(frame, local, paused, pose.key, pose.wheel, pose.turn);
+    renderer.render(scene, camera);
+    eyes.position.x = x;
+    eyes.position.y = y;
+    report();
+  }
+
+  // Screen box of the visible QR in stage fractions, or null while the carton
+  // is away, inside the dark recess or not yet drawn.
+  function qrBox() {
+    if (!presented || !carton || carton.position.z < -0.023) return null;
+    const label = labels.find((m) => m.visible);
+    if (!label) return null;
+    const { min, max } = label.userData.qr;
+    let x0 = 1,
+      x1 = 0,
+      y0 = 1,
+      y1 = 0;
+    for (let i = 0; i < 8; i++) {
+      corner
+        .set(
+          i & 1 ? max.x : min.x,
+          i & 2 ? max.y : min.y,
+          i & 4 ? max.z : min.z
+        )
+        .applyMatrix4(label.matrixWorld)
+        .project(camera);
+      const x = (corner.x + 1) / 2,
+        y = (1 - corner.y) / 2;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    if (x1 <= 0 || x0 >= 1 || y1 <= 0 || y0 >= 1) return null;
+    return {
+      x: x0,
+      y: y0,
+      width: x1 - x0,
+      height: y1 - y0,
+      job: label.userData.job,
+    };
+  }
+  function qrAt(position, pad = 0.004) {
+    const box = position && qrBox();
+    if (!box) return null;
+    const inside =
+      position.x >= box.x - pad &&
+      position.x <= box.x + box.width + pad &&
+      position.y >= box.y - pad * 1.9 &&
+      position.y <= box.y + box.height + pad * 1.9;
+    return inside ? box : null;
+  }
+  function report() {
+    if (!onQr || (!probe && !hovered)) return;
+    const box = qrAt(probe);
+    if (!box && !hovered) return;
+    hovered = box;
+    onQr(box);
+  }
+  function resize() {
+    if (!resolution.fit()) return false;
+    studio.upgrade(theme, () => {
+      if (canDraw() && presented) draw();
+    });
+    return true;
+  }
+
+  // The timeline does not advance during a pause, tab switch or scroll away.
+  // During the still showcase one timeout replaces the animation loop.
+  function stop() {
+    if (wake)
+      frame = Math.min(
+        jobs[job].start + HOLD_END,
+        frame + (performance.now() - holdStart) * 0.03
+      );
+    clearTimeout(wake);
+    cancelAnimationFrame(raf);
+    raf = wake = due = previous = 0;
+    resolution?.reset();
+  }
+  function schedule() {
+    if (canDraw() && !raf) raf = requestAnimationFrame(tick);
+  }
+  function hold(local) {
+    previous = 0;
+    holdStart = performance.now();
+    wake = setTimeout(() => {
+      wake = 0;
+      frame = jobs[job].start + HOLD_END;
+      due = 0;
+      pose.x = pose.y = target.x = target.y = 0;
+      schedule();
+    }, (HOLD_END - local) / 0.03);
+  }
+  function sync() {
+    stop();
+    if (!canDraw() || (!presented && paused)) return;
+    resize();
+    draw();
+    if (!presented) {
+      presented = true;
+      onReady();
+    }
+    const local = frame - jobs[job].start;
+    if (!paused && local >= HOLD_START && local < HOLD_END) hold(local);
+    if (
+      transition.active ||
+      (!paused && !wake) ||
+      channels.some((k) => pose[k] !== target[k])
+    )
+      schedule();
+  }
+
+  function gaze() {
+    const local = frame - jobs[job].start;
+    if (pointer && !paused && local >= HOLD_START && local < HOLD_END) {
+      target.x = Math.max(
+        -0.0038,
+        Math.min(0.0038, (pointer.x - 0.325) * 0.014)
+      );
+      target.y = Math.max(
+        -0.0017,
+        Math.min(0.0017, (0.42 - pointer.y) * 0.006)
+      );
+    } else target.x = target.y = 0;
+  }
+  function tick(t) {
+    raf = 0;
+    if (!canDraw()) return;
+    if (t + 1 < due) {
+      schedule();
+      return;
+    }
+    due = due ? Math.max(t + 1, due + interval) : t + interval;
+    if (!paused && !wake) {
+      if (previous) {
+        const delta = t - previous;
+        resolution.sample(delta);
+        if (disposed) return;
+        frame += delta * 0.03;
+      }
+      previous = t;
+      if (frame >= (jobs[job + 1]?.start ?? endFrame)) {
+        job = wrap(job + 1);
+        frame = jobs[job].start;
+        onJob(job);
+      }
+      const local = frame - jobs[job].start;
+      if (local >= HOLD_START && local < HOLD_END) hold(local);
+    }
+    gaze();
+    if (transition.active) transition.update(t, pose);
+    let settling = transition.active;
+    for (const channel of channels) {
+      if (channel === "turn" && transition.turning) continue;
+      const delta = target[channel] - pose[channel];
+      const tolerance = channel === "x" || channel === "y" ? 0.00008 : 0.012;
+      if (Math.abs(delta) > tolerance) {
+        pose[channel] += delta * (channel === "turn" ? 0.33 : 0.48);
+        settling = true;
+      } else pose[channel] = target[channel];
+    }
+    draw();
+    if (settling || (!paused && !wake)) schedule();
+  }
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    stop();
+    controller.abort();
+    intersection?.disconnect();
+    size?.disconnect();
+    mixer?.stopAllAction();
+    if (mixer) mixer.uncacheRoot(root);
+    transition?.dispose();
+    studio?.dispose();
+    if (root) releaseModel(root);
+    if (renderer) {
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
+  }
+  function fail() {
+    if (disposed) return;
+    dispose();
+    onFailure();
+  }
+  const intersection =
+    window.IntersectionObserver &&
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
+    });
+  if (intersection) intersection.observe(canvas);
+  else visible = true;
+  function resizeVisible() {
+    if (canDraw() && presented && resize()) draw();
+  }
+  const size = new ResizeObserver(resizeVisible);
+  size.observe(canvas);
+  window.addEventListener("resize", resizeVisible, { signal });
+  document.addEventListener("visibilitychange", sync, { signal });
+  canvas.addEventListener("webglcontextlost", fail, { signal });
+
+  async function open() {
+    const context = canvas.getContext("webgl2", {
+      antialias: true,
+      // FramebufferTexture snapshots require an RGBA drawing buffer.
+      alpha: true,
+      powerPreference: "low-power",
+    });
+    if (!context) throw new Error("WebGL2 unavailable");
+    renderer = new WebGLRenderer({ canvas, context, antialias: true });
+    resolution = createResolution(renderer, canvas, mobile ? 24 : 30, fail);
+    resolution.fit();
+    const tier = mobile ? "mobile" : "desktop";
+    const response = await fetch("/factory/" + tier + ".glb?v=kt4", {
+      signal,
+    });
+    if (!response.ok) throw new Error("Failed to load factory model");
+    const model = await new GLTFLoader()
+      .setMeshoptDecoder(MeshoptDecoder)
+      .parseAsync(await response.arrayBuffer(), "");
+    if (disposed) {
+      releaseModel(model.scene);
+      return;
+    }
+    root = model.scene;
+    scene.add(root);
+    carton = root.getObjectByName("Carton");
+    eyes = root.getObjectByName("Eyes");
+    key = root.getObjectByName("GEO_Pause_Button");
+    mixer = new AnimationMixer(root);
+    const clip = model.animations[0];
+    endFrame = Math.round(clip.duration * 30) + 1;
+    const action = mixer.clipAction(clip);
+    action.setLoop(LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.play();
+    studio = createStudio(scene, root, canvas);
+    root.traverse((m) => {
+      if (!m.userData.qr) return;
+      // Parts_<first frame>_<end frame>_Carton belongs to the job at that frame.
+      const start = +m.name.split("_")[1];
+      m.userData.job = jobs.findIndex((j) => j.start === start);
+      labels.push(m);
+    });
+    transition = createTransition(scene, renderer);
+    let current = theme;
+    await studio.theme(current);
+    if (disposed) return;
+    await renderer.compileAsync(scene, camera);
+    while (!disposed && theme !== current) {
+      current = theme;
+      await studio.theme(current);
+    }
+    if (disposed) return;
+    ready = true;
+    sync();
+  }
+  open().catch(fail);
+  return {
+    dispose,
+    async setTheme(next) {
+      if (theme === next) return;
+      theme = next;
+      if (!ready || disposed) return;
+      try {
+        if ((await studio.theme(theme)) && canDraw() && presented) {
+          transition.clearFrame();
+          draw();
+        }
+      } catch {
+        if (next === theme) fail();
+      }
+    },
+    select(index, direction, caption) {
+      if (canDraw() && presented) {
+        draw();
+        transition.begin(direction, pose.turn, caption);
+      }
+      stop();
+      job = index;
+      frame = jobs[index].start + SHOWCASE;
+      target.turn = 0;
+      sync();
+    },
+    setPaused(value) {
+      paused = value;
+      pose.x = pose.y = target.x = target.y = 0;
+      pose.press = 1;
+      target.press = 0;
+      sync();
+    },
+    effect(channel, value) {
+      if (!presented) return;
+      if (channel === "turn" && value) transition.takeDial();
+      target[channel] = value;
+      schedule();
+    },
+    look(position) {
+      pointer = position;
+      if (wake) schedule();
+    },
+    // Hover tracking for the QR. Works while paused because it reads the
+    // last drawn frame instead of requesting a new one.
+    probe(position) {
+      probe = position;
+      report();
+    },
+    qrAt,
+  };
+}

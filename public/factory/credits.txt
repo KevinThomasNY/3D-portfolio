@@ -1,0 +1,33 @@
+Technology showcase artwork
+
+React® is a trademark of LF Projects, LLC. The orbit sculpture is a custom study.
+https://github.com/reactjs/react.dev/blob/main/public/images/brand/logo_dark.svg
+
+TypeScript
+https://www.typescriptlang.org/branding/
+
+Node.js® is a trademark of the OpenJS Foundation. The badge uses a custom
+treatment of the Node.js hexagon.
+https://nodejs.org/en/about/branding
+
+Java and MySQL artwork from Oracle. The MySQL colors are adapted for the scene.
+https://dev.java/assets/images/java-logo-vert-blk.png
+https://www.mysql.com/common/logos/logo-mysql-170x115.png
+
+JavaScript community mark
+https://github.com/voodootikigod/logo.js
+See JavaScript-LICENSE.txt in this directory for credits and the MIT license.
+
+PHP logo by Colin Viebrock
+https://www.php.net/images/logos/new-php-logo.svg
+The 3D PHP adaptation adds extruded contours, a wider outline, enamel,
+metallic finish and a support. It is offered under CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Docker classic container whale via Simple Icons (SiDocker, react-icons 4.12.0).
+https://github.com/simple-icons/simple-icons
+
+AWS Lambda and Amazon Simple Storage Service symbols from AWS Architecture Icons.
+https://aws.amazon.com/architecture/icons/
+
+All marks belong to their owners. Their inclusion does not imply endorsement.
