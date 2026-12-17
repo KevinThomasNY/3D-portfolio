@@ -1,6 +1,19 @@
+import type { WebGLRenderer } from "three";
+
+export interface Resolution {
+  fit(): boolean;
+  sample(delta: number): void;
+  reset(): void;
+}
+
 // Keep the drawing buffer aligned with device pixels, independent of page width.
 // The largest baked shell is 2240 px across. Above that we only magnify it.
-export function createResolution(renderer, stage, fps, onSlow) {
+export function createResolution(
+  renderer: WebGLRenderer,
+  stage: Element,
+  fps: number,
+  onSlow: () => void
+): Resolution {
   let limit = 2,
     slowWindows = 0,
     elapsed = 0,
@@ -23,7 +36,7 @@ export function createResolution(renderer, stage, fps, onSlow) {
 
   // Only measure continuous playback. Lower resolution one step at a time
   // if the browser misses more than 15% of its target updates for 3 seconds.
-  function sample(delta) {
+  function sample(delta: number) {
     elapsed += delta;
     frames++;
     if (elapsed < 3000) return;

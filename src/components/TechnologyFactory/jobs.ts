@@ -1,7 +1,18 @@
-import { githubProfileUrl, linkedInProfileUrl } from "../../profileLinks.js";
+import { githubProfileUrl, linkedInProfileUrl } from "../../profileLinks";
+
+export interface Job {
+  title: string;
+  stack: string;
+  // Project link. Jobs without one are skills, not projects.
+  href?: string;
+  // First frame of the job in the take.
+  start: number;
+  // Overrides href for the QR code dialog link.
+  labelHref?: string;
+}
 
 // The GLB is one 30 fps take. Each showcase starts seven seconds into its job.
-export const jobs = [
+export const jobs: readonly Job[] = [
   {
     title: "Password Manager",
     stack: "React · TypeScript · Node.js",
@@ -28,6 +39,6 @@ export const jobs = [
   },
 ];
 
-export function wrap(index) {
+export function wrap(index: number): number {
   return (index + jobs.length) % jobs.length;
 }

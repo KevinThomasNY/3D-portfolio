@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 
-export default function useMediaQuery(query) {
+export default function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(
     () => window.matchMedia(query).matches
   );
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(query);
-    const handleChange = (event) => setMatches(event.matches);
+    const handleChange = (event: MediaQueryListEvent) =>
+      setMatches(event.matches);
 
     setMatches(mediaQuery.matches);
     mediaQuery.addEventListener("change", handleChange);

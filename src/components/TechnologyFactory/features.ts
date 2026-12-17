@@ -6,15 +6,17 @@ const defaults = {
   droneLife: true,
 };
 
-function override(name) {
+function override(name: string): boolean | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get(name);
   return value === "1" ? true : value === "0" ? false : null;
 }
+
+export type Features = Record<keyof typeof defaults, boolean>;
 
 export const features = Object.fromEntries(
   Object.entries(defaults).map(([name, value]) => [
     name,
     override(name) ?? value,
   ])
-);
+) as Features;

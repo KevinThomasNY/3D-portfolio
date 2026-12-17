@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
-export default function useElementVisibility(rootMargin = "0px") {
-  const elementRef = useRef(null);
+export default function useElementVisibility<
+  T extends Element = HTMLDivElement
+>(rootMargin = "0px"): [RefObject<T>, boolean] {
+  const elementRef = useRef<T>(null);
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
