@@ -1,4 +1,13 @@
-const projectsData = [
+import type { ProjectBase } from "../types";
+
+interface ProjectCard extends ProjectBase {
+  id: number;
+  githubLink: string | null;
+  liveLink: string;
+  fullWidth?: boolean;
+}
+
+const projectsData: ProjectCard[] = [
   {
     id: 1,
     name: "Movie App",

@@ -1,9 +1,10 @@
 import { lazy, Suspense } from "react";
 import useElementVisibility from "../hooks/useElementVisibility";
+import type { ThemeProps } from "../types";
 
 const Laptop = lazy(() => import("./canvas/Laptop"));
 
-export default function Hero({ theme }) {
+export default function Hero({ theme }: ThemeProps) {
   const [heroRef, isHeroVisible] = useElementVisibility("300px");
 
   return (

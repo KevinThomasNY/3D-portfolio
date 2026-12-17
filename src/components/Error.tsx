@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type PointerEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import useMediaQuery from "../hooks/useMediaQuery";
@@ -28,7 +29,7 @@ export default function Error() {
     }
   }, [theme]);
 
-  const handlePointerMove = (event) => {
+  const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
     if (reducedMotion) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     pointer.current.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;

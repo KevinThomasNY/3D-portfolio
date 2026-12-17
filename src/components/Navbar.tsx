@@ -1,12 +1,17 @@
 import "flowbite";
 import { githubProfileUrl, linkedInProfileUrl } from "../profileLinks";
+import type { ThemeProps } from "../types";
+
+interface NavbarProps extends ThemeProps {
+  toggleTheme: () => void;
+}
 
 const sectionLinks = [
   { href: "#projects", label: "Projects" },
   { href: "#tech", label: "Technologies" },
 ];
 
-export default function Navbar({ theme, toggleTheme }) {
+export default function Navbar({ theme, toggleTheme }: NavbarProps) {
   return (
     <nav className="sticky top-0  z-50 border-gray-200 bg-off-white dark:bg-dark-bg">
       <div className="mx-auto flex max-w-screen-xl flex-wrap items-center justify-between p-4">

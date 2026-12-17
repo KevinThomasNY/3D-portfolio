@@ -5,8 +5,16 @@ import {
   HiOutlineCloud,
   HiOutlineCode,
 } from "react-icons/hi";
+import type { IconType } from "react-icons";
 
-const skillsData = [
+interface SkillCategory {
+  id: number;
+  title: string;
+  icon: IconType;
+  skills: string[];
+}
+
+const skillsData: SkillCategory[] = [
   {
     id: 1,
     title: "Frameworks",
@@ -54,7 +62,7 @@ const skillsData = [
   },
 ];
 
-function SkillCard({ category }) {
+function SkillCard({ category }: { category: SkillCategory }) {
   const Icon = category.icon;
 
   return (

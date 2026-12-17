@@ -1,21 +1,38 @@
-import { lazy, Suspense, useState, useRef } from "react";
+import {
+  lazy,
+  Suspense,
+  useState,
+  useRef,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from "react";
 import emailjs from "@emailjs/browser";
 import useElementVisibility from "../hooks/useElementVisibility";
 import useMediaQuery from "../hooks/useMediaQuery";
+import type { ThemeProps } from "../types";
+
+interface FloatingField {
+  name: string;
+  label: string;
+  type: "text" | "email";
+  value: string;
+  setValue: Dispatch<SetStateAction<string>>;
+}
 
 const Mail = lazy(() => import("./canvas/Mail"));
 
-export default function Contact({ theme }) {
-  const form = useRef();
+export default function Contact({ theme }: ThemeProps) {
+  const form = useRef<HTMLFormElement>(null);
   const [contactRef, isContactVisible] = useElementVisibility("300px");
   const isTwoColumnLayout = useMediaQuery("(min-width: 1024px)");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
-  const [success, setSuccess] = useState(null);
+  const [success, setSuccess] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const floatingFields = [
+  const floatingFields: FloatingField[] = [
     { name: "name", label: "Name", type: "text", value: name, setValue: setName },
     {
       name: "email",
@@ -26,7 +43,7 @@ export default function Contact({ theme }) {
     },
   ];
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!name || !email || !message) {
       setError("Please fill all values.");
@@ -41,7 +58,7 @@ export default function Contact({ theme }) {
       await emailjs.sendForm(
         import.meta.env.VITE_SERVICE_ID,
         import.meta.env.VITE_TEMPLATE_ID,
-        form.current,
+        form.current!,
         import.meta.env.VITE_PUBLIC_KEY
       );
       setName("");
@@ -75,7 +92,6 @@ export default function Contact({ theme }) {
                   placeholder=" "
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
-                  required=""
                 />
                 <label
                   htmlFor={id}
@@ -101,7 +117,6 @@ export default function Contact({ theme }) {
               placeholder=""
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              required=""
             />
           </div>
 

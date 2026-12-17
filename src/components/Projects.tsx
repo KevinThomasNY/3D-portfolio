@@ -1,6 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ProjectBase, Theme, ThemeProps } from "../types";
 
-const PROJECTS = [
+interface FeaturedProject extends ProjectBase {
+  githubLink: string;
+  liveLink?: string;
+  bgColor: string;
+}
+
+interface ProjectImageProps {
+  project: FeaturedProject;
+  onOpen: (project: FeaturedProject) => void;
+}
+
+interface ImageModalProps {
+  project: FeaturedProject | null;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+interface ProjectLinkProps {
+  href: string;
+  iconSrc: string;
+  alt: string;
+}
+
+interface ProjectProps {
+  project: FeaturedProject;
+  theme: Theme;
+  onImageOpen: (project: FeaturedProject) => void;
+}
+
+const PROJECTS: FeaturedProject[] = [
   {
     name: "Password Manager",
     description:
@@ -33,14 +63,14 @@ const PROJECTS = [
   },
 ];
 
-function getTechIcon(tech) {
+function getTechIcon(tech: string): string {
   const techLower = tech.toLowerCase();
   const svgIcons = ["java", "react", "nodejs", "express-js", "typescript", "sqlite"];
   if (svgIcons.includes(techLower)) return `./images/icons8-${techLower}.svg`;
   return `./images/logos_${techLower}.png`;
 }
 
-function ProjectImage({ project, onOpen }) {
+function ProjectImage({ project, onOpen }: ProjectImageProps) {
   return (
     <div className="flex items-center justify-center">
       <button
@@ -59,15 +89,15 @@ function ProjectImage({ project, onOpen }) {
   );
 }
 
-function ImageModal({ project, isOpen, onClose }) {
-  const closeButtonRef = useRef(null);
+function ImageModal({ project, isOpen, onClose }: ImageModalProps) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
 
-    const previousActiveElement = document.activeElement;
+    const previousActiveElement = document.activeElement as HTMLElement | null;
     const previousBodyOverflow = document.body.style.overflow;
-    const handleKeyDown = (event) => {
+    const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
       if (event.key === "Tab") {
         event.preventDefault();
@@ -125,7 +155,7 @@ function ImageModal({ project, isOpen, onClose }) {
   );
 }
 
-function ProjectLink({ href, iconSrc, alt }) {
+function ProjectLink({ href, iconSrc, alt }: ProjectLinkProps) {
   return (
     <a
       href={href}
@@ -138,7 +168,7 @@ function ProjectLink({ href, iconSrc, alt }) {
   );
 }
 
-function Project({ project, theme, onImageOpen }) {
+function Project({ project, theme, onImageOpen }: ProjectProps) {
   const iconVariant = theme === "dark" ? "light" : "dark";
 
   return (
@@ -172,12 +202,13 @@ function Project({ project, theme, onImageOpen }) {
   );
 }
 
-export default function Projects({ theme }) {
-  const [selectedProject, setSelectedProject] = useState(null);
+export default function Projects({ theme }: ThemeProps) {
+  const [selectedProject, setSelectedProject] =
+    useState<FeaturedProject | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const closeModal = useCallback(() => setIsModalOpen(false), []);
 
-  const openModal = (project) => {
+  const openModal = (project: FeaturedProject) => {
     setSelectedProject(project);
     requestAnimationFrame(() => setIsModalOpen(true));
   };
