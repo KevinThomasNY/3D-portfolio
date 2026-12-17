@@ -51,6 +51,7 @@ export default function TechnologyFactory({ theme }) {
   const drag = useRef(null);
   const outline = useRef(null);
   const dialog = useRef(null);
+  const droneOver = useRef(false);
   const [qrJob, setQrJob] = useState(null);
   const [job, setJob] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -83,6 +84,7 @@ export default function TechnologyFactory({ theme }) {
           ...intent.current,
           onJob: setJob,
           onQr: showOutline,
+          onDrone: showDrone,
           onReady: () => setLive(true),
           onFailure: fail,
         });
@@ -173,13 +175,20 @@ export default function TechnologyFactory({ theme }) {
   function showOutline(box) {
     const el = outline.current;
     if (!el || !stage.current) return;
-    stage.current.style.cursor = box ? "pointer" : "";
+    stage.current.style.cursor = box || droneOver.current ? "pointer" : "";
     el.style.opacity = box ? "1" : "0";
     if (!box) return;
     el.style.left = `calc(${box.x * 100}% - 3px)`;
     el.style.top = `calc(${box.y * 100}% - 3px)`;
     el.style.width = `calc(${box.width * 100}% + 6px)`;
     el.style.height = `calc(${box.height * 100}% + 6px)`;
+  }
+  // Easter egg: the drone reacts to a click. Only reported with drone life on.
+  function showDrone(over) {
+    droneOver.current = over;
+    if (!stage.current) return;
+    const qr = outline.current?.style.opacity === "1";
+    stage.current.style.cursor = over || qr ? "pointer" : "";
   }
   function stagePoint(e) {
     const rect = stage.current.getBoundingClientRect();
@@ -197,7 +206,10 @@ export default function TechnologyFactory({ theme }) {
     // Touch has no hover, so allow a slightly larger tap target there.
     const mouse = stage.current.style.cursor === "pointer";
     const box = player.current?.qrAt(stagePoint(e), mouse ? 0.004 : 0.012);
-    if (!box || box.job < 0) return;
+    if (!box || box.job < 0) {
+      player.current?.poke?.(stagePoint(e), mouse ? 0 : 0.01);
+      return;
+    }
     setQrJob(box.job);
     dialog.current?.showModal();
   }

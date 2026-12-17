@@ -11,6 +11,8 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { createResolution } from "./resolution";
 import { createStudio } from "./studio";
 import { createTransition } from "./transition";
+import { createDroneLife } from "./drone";
+import { features } from "./features";
 import { jobs, wrap } from "./jobs";
 
 const SHOWCASE = 210;
@@ -38,7 +40,7 @@ function releaseModel(root) {
 // and loading state. Animation and hover do not update the component tree.
 export function createPlayer(
   canvas,
-  { job, paused, theme, onJob, onReady, onFailure, onQr }
+  { job, paused, theme, onJob, onReady, onFailure, onQr, onDrone }
 ) {
   const mobile = window.innerWidth < 640;
   const interval = 1000 / (mobile ? 24 : 30);
@@ -67,6 +69,10 @@ export function createPlayer(
     carton;
   const labels = [];
   const corner = new Vector3();
+  // Drone personality (features.droneLife). Null keeps the original drone.
+  let life = null,
+    lifeTimer = 0,
+    droneOver = false;
   const pose = { x: 0, y: 0, key: 0, wheel: 0, turn: 0, press: 0 };
   const target = { ...pose };
   const channels = Object.keys(target);
@@ -81,13 +87,15 @@ export function createPlayer(
     const x = eyes.position.x,
       y = eyes.position.y;
     const local = frame - jobs[job].start;
-    if (local >= HOLD_START && local < HOLD_END) {
+    if (life) life.apply(frame, performance.now(), pose, paused);
+    else if (local >= HOLD_START && local < HOLD_END) {
       eyes.position.x += pose.x;
       eyes.position.y += pose.y;
     }
     key.position.z = 0.087 - pose.press * 0.0026;
     studio.update(frame, local, paused, pose.key, pose.wheel, pose.turn);
     renderer.render(scene, camera);
+    if (life) life.restore();
     eyes.position.x = x;
     eyes.position.y = y;
     report();
@@ -139,7 +147,44 @@ export function createPlayer(
       position.y <= box.y + box.height + pad * 1.9;
     return inside ? box : null;
   }
+  // Screen box of the drone's body and fans, like qrBox.
+  function droneAt(position, pad = 0) {
+    if (!life || !presented || !position) return false;
+    let x0 = 1,
+      x1 = 0,
+      y0 = 1,
+      y1 = 0;
+    for (let i = 0; i < 8; i++) {
+      corner
+        .set(
+          i & 1 ? 0.046 : -0.046,
+          i & 2 ? 0.034 : -0.014,
+          i & 4 ? 0.024 : -0.018
+        )
+        .applyMatrix4(life.drone.matrixWorld)
+        .project(camera);
+      const x = (corner.x + 1) / 2,
+        y = (1 - corner.y) / 2;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    return (
+      position.x >= x0 - pad &&
+      position.x <= x1 + pad &&
+      position.y >= y0 - pad &&
+      position.y <= y1 + pad
+    );
+  }
   function report() {
+    if (life && onDrone) {
+      const over = droneAt(probe);
+      if (over !== droneOver) {
+        droneOver = over;
+        onDrone(over);
+      }
+    }
     if (!onQr || (!probe && !hovered)) return;
     const box = qrAt(probe);
     if (!box && !hovered) return;
@@ -163,12 +208,20 @@ export function createPlayer(
         frame + (performance.now() - holdStart) * 0.03
       );
     clearTimeout(wake);
+    clearTimeout(lifeTimer);
     cancelAnimationFrame(raf);
     raf = wake = due = previous = 0;
     resolution?.reset();
   }
   function schedule() {
     if (canDraw() && !raf) raf = requestAnimationFrame(tick);
+  }
+  // While the loop is idle in the showcase hold, wake it for the next blink.
+  function rest() {
+    clearTimeout(lifeTimer);
+    if (!life || !wake || paused || !canDraw()) return;
+    const now = performance.now();
+    lifeTimer = setTimeout(schedule, Math.max(0, life.nextBlink() - now));
   }
   function hold(local) {
     previous = 0;
@@ -177,7 +230,7 @@ export function createPlayer(
       wake = 0;
       frame = jobs[job].start + HOLD_END;
       due = 0;
-      pose.x = pose.y = target.x = target.y = 0;
+      if (!life) pose.x = pose.y = target.x = target.y = 0;
       schedule();
     }, (HOLD_END - local) / 0.03);
   }
@@ -195,14 +248,20 @@ export function createPlayer(
     if (
       transition.active ||
       (!paused && !wake) ||
-      channels.some((k) => pose[k] !== target[k])
+      channels.some((k) => pose[k] !== target[k]) ||
+      life?.busy(performance.now())
     )
       schedule();
+    else rest();
   }
 
   function gaze() {
     const local = frame - jobs[job].start;
-    if (pointer && !paused && local >= HOLD_START && local < HOLD_END) {
+    // With drone life it watches the visitor whenever it sits on its dock.
+    const watching = life
+      ? life.perch(frame) > 0.01
+      : local >= HOLD_START && local < HOLD_END;
+    if (pointer && !paused && watching) {
       target.x = Math.max(
         -0.0038,
         Math.min(0.0038, (pointer.x - 0.325) * 0.014)
@@ -249,8 +308,10 @@ export function createPlayer(
         settling = true;
       } else pose[channel] = target[channel];
     }
+    if (life?.busy(t)) settling = true;
     draw();
     if (settling || (!paused && !wake)) schedule();
+    else rest();
   }
   function dispose() {
     if (disposed) return;
@@ -326,6 +387,14 @@ export function createPlayer(
     action.setLoop(LoopOnce, 1);
     action.clampWhenFinished = true;
     action.play();
+    if (features.droneLife) {
+      // Optional. Any problem here leaves the original drone in place.
+      try {
+        life = createDroneLife(root, mixer, endFrame);
+      } catch {
+        life = null;
+      }
+    }
     studio = createStudio(scene, root, canvas);
     root.traverse((m) => {
       if (!m.userData.qr) return;
@@ -377,6 +446,7 @@ export function createPlayer(
     setPaused(value) {
       paused = value;
       pose.x = pose.y = target.x = target.y = 0;
+      life?.pause(value, performance.now());
       pose.press = 1;
       target.press = 0;
       sync();
@@ -398,5 +468,12 @@ export function createPlayer(
       report();
     },
     qrAt,
+    droneAt,
+    // Easter egg: a click on the drone makes it hop and grin.
+    poke(position, pad) {
+      if (!droneAt(position, pad)) return false;
+      if (life.poke(performance.now())) schedule();
+      return true;
+    },
   };
 }
