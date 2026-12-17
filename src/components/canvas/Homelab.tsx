@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import {
   Bounds,
@@ -7,6 +7,30 @@ import {
   useGLTF,
 } from "@react-three/drei";
 import * as THREE from "three";
+import { isMesh } from "../../utils/three";
+
+// Pointer position over the stage, from -1 to 1 on each axis.
+export interface PointerOffset {
+  x: number;
+  y: number;
+}
+
+export interface HomelabProps {
+  pointer: MutableRefObject<PointerOffset>;
+  reducedMotion: boolean;
+  onReady?: () => void;
+}
+
+type TimingRange = readonly [minimum: number, maximum: number];
+
+interface Activity {
+  material: THREE.MeshStandardMaterial;
+  nextAt: number;
+  idleRange: TimingRange;
+  onRange: TimingRange;
+  intensity: number;
+  isOn: boolean;
+}
 
 const MODEL_PATH = "/models/homelab.glb";
 const DRACO_PATH = "/draco/";
@@ -15,7 +39,9 @@ const MAX_VERTICAL_TILT = THREE.MathUtils.degToRad(1.5);
 const MAX_HORIZONTAL_SHIFT = 0.025;
 // Mirrors the approved Blender render's camera-to-target direction after the
 // Blender Z-up to glTF Y-up coordinate conversion.
-const FRONT_CAMERA_POSITION = [-0.36, 0.61, 2.25];
+const FRONT_CAMERA_POSITION: [x: number, y: number, z: number] = [
+  -0.36, 0.61, 2.25,
+];
 const INACTIVE_SWITCH_LED_COUNT = 12;
 const SWITCH_LED_NAMES = Array.from(
   { length: 16 },
@@ -34,10 +60,15 @@ const FIXED_INDICATORS = [
   { name: "UPS_Power_LED", color: "#76bdff", baseColor: "#2c6e9f", intensity: 0.58 },
 ];
 
-function configureIndicator(object, color, baseColor, intensity) {
-  if (!object?.isMesh) return null;
+function configureIndicator(
+  object: THREE.Object3D | undefined,
+  color: THREE.ColorRepresentation,
+  baseColor: THREE.ColorRepresentation,
+  intensity: number
+): THREE.MeshStandardMaterial | null {
+  if (!isMesh(object)) return null;
 
-  const material = object.material.clone();
+  const material = (object.material as THREE.MeshStandardMaterial).clone();
   material.name = `${object.name}_Runtime_Material`;
   material.color.set(baseColor);
   material.emissive = new THREE.Color(color);
@@ -47,7 +78,13 @@ function configureIndicator(object, color, baseColor, intensity) {
   return material;
 }
 
-function createActivity(material, nextAt, idleRange, onRange, intensity) {
+function createActivity(
+  material: THREE.MeshStandardMaterial,
+  nextAt: number,
+  idleRange: TimingRange,
+  onRange: TimingRange,
+  intensity: number
+): Activity {
   return {
     material,
     nextAt,
@@ -58,7 +95,7 @@ function createActivity(material, nextAt, idleRange, onRange, intensity) {
   };
 }
 
-function updateActivity(item, elapsed) {
+function updateActivity(item: Activity, elapsed: number) {
   if (!item?.material || elapsed < item.nextAt) return;
 
   item.isOn = !item.isOn;
@@ -69,10 +106,13 @@ function updateActivity(item, elapsed) {
     elapsed + minimum + Math.random() * (maximum - minimum) + occasionalPause;
 }
 
-function HomelabModel({ pointer, reducedMotion, onReady }) {
+function HomelabModel({ pointer, reducedMotion, onReady }: HomelabProps) {
   const { scene } = useGLTF(MODEL_PATH, DRACO_PATH);
-  const group = useRef();
-  const activity = useRef({ switch: [], nas: [] });
+  const group = useRef<THREE.Group>(null);
+  const activity = useRef<{ switch: Activity[]; nas: Activity[] }>({
+    switch: [],
+    nas: [],
+  });
 
   const prepared = useMemo(() => {
     const clone = scene.clone(true);
@@ -107,7 +147,9 @@ function HomelabModel({ pointer, reducedMotion, onReady }) {
       configureIndicator(clone.getObjectByName(name), color, baseColor, intensity);
     }
 
-    const beelinkPowerLed = clone.getObjectByName("Beelink_Power_LED");
+    const beelinkPowerLed = clone.getObjectByName("Beelink_Power_LED") as
+      | THREE.Mesh
+      | undefined;
     if (beelinkPowerLed) {
       beelinkPowerLed.material = new THREE.MeshBasicMaterial({
         name: "Beelink_Power_LED_Runtime_Material",
@@ -126,7 +168,7 @@ function HomelabModel({ pointer, reducedMotion, onReady }) {
   useEffect(() => {
     activity.current.switch = prepared.switchMaterials
       .slice(INACTIVE_SWITCH_LED_COUNT)
-      .filter(Boolean)
+      .filter((material) => material !== null)
       .map((material, index) =>
         createActivity(
           material,
@@ -137,7 +179,7 @@ function HomelabModel({ pointer, reducedMotion, onReady }) {
         )
       );
     activity.current.nas = prepared.nasDriveMaterials
-      .filter(Boolean)
+      .filter((material) => material !== null)
       .map((material, index) =>
         createActivity(
           material,
@@ -212,7 +254,11 @@ function HomelabModel({ pointer, reducedMotion, onReady }) {
   );
 }
 
-export default function Homelab({ pointer, reducedMotion, onReady }) {
+export default function Homelab({
+  pointer,
+  reducedMotion,
+  onReady,
+}: HomelabProps) {
   return (
     <Canvas
       aria-label="Interactive 3D model of Kevin's homelab"

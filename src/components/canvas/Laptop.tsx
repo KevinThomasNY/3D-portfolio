@@ -10,7 +10,8 @@ import {
   Preload,
 } from "@react-three/drei";
 import CanvasLoader from "../Loader";
-const Experience = ({ theme }) => {
+import type { ThemeProps } from "../../types";
+const Experience = ({ theme }: ThemeProps) => {
   const computer = useGLTF("./models/laptop.gltf");
   const src = theme === "dark" ? "/dark" : "/light";
   return (
@@ -51,7 +52,7 @@ const Experience = ({ theme }) => {
   );
 };
 
-export default function Laptop({ theme }) {
+export default function Laptop({ theme }: ThemeProps) {
   return (
     <Canvas
       dpr={[1, 1.5]}
