@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+} from "react";
 import {
   HiArrowLeft,
   HiArrowRight,
@@ -9,6 +18,27 @@ import {
 } from "react-icons/hi";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import { jobs, wrap } from "./jobs";
+import type { Player } from "./player";
+import type { Channel, QrBox, StagePoint } from "./types";
+import type { ThemeProps } from "../../types";
+
+// An active drag on the dial, started by one pointer.
+interface DialDrag {
+  id: number;
+  x: number;
+  width: number;
+  direction: number;
+}
+
+// Dial direction for each key that steps through the showcase.
+const DIAL_KEYS: Partial<Record<string, number>> = {
+  ArrowLeft: -1,
+  ArrowDown: -1,
+  ArrowRight: 1,
+  ArrowUp: 1,
+  Enter: 1,
+  " ": 1,
+};
 
 const focus =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-green";
@@ -21,7 +51,7 @@ const arrow =
 
 // Latch each threshold once. Scrolling out of view suspends the player but
 // keeps its exact pose, avoiding a second model load on return.
-function useApproach(stage, distance) {
+function useApproach(stage: RefObject<HTMLElement>, distance: number) {
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (!window.IntersectionObserver) {
@@ -37,22 +67,22 @@ function useApproach(stage, distance) {
       },
       { rootMargin: distance + "px 0px" }
     );
-    observer.observe(stage.current);
+    observer.observe(stage.current!);
     return () => observer.disconnect();
   }, [stage, distance]);
   return near;
 }
 
-export default function TechnologyFactory({ theme }) {
-  const stage = useRef(null);
-  const caption = useRef(null);
-  const canvas = useRef(null);
-  const player = useRef(null);
-  const drag = useRef(null);
-  const outline = useRef(null);
-  const dialog = useRef(null);
+export default function TechnologyFactory({ theme }: ThemeProps) {
+  const stage = useRef<HTMLDivElement>(null);
+  const caption = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const player = useRef<Player | null>(null);
+  const drag = useRef<DialDrag | null>(null);
+  const outline = useRef<HTMLSpanElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const droneOver = useRef(false);
-  const [qrJob, setQrJob] = useState(null);
+  const [qrJob, setQrJob] = useState<number | null>(null);
   const [job, setJob] = useState(0);
   const [paused, setPaused] = useState(false);
   const [live, setLive] = useState(false);
@@ -80,7 +110,7 @@ export default function TechnologyFactory({ theme }) {
     import("./player")
       .then(({ createPlayer }) => {
         if (cancelled) return;
-        player.current = createPlayer(canvas.current, {
+        player.current = createPlayer(canvas.current!, {
           ...intent.current,
           onJob: setJob,
           onQr: showOutline,
@@ -102,31 +132,31 @@ export default function TechnologyFactory({ theme }) {
     setPaused(!paused);
     player.current?.setPaused(!paused);
   }
-  function select(index, direction) {
+  function select(index: number, direction: number) {
     const next = wrap(index);
     setJob(next);
     setAnnouncement(jobs[next].title + ", " + jobs[next].stack);
     player.current?.select(next, direction, caption.current);
   }
-  function step(direction) {
+  function step(direction: number) {
     select(job + direction, direction);
   }
-  function effect(channel, value) {
+  function effect(channel: Channel, value: number) {
     player.current?.effect(channel, value);
   }
-  function highlight(channel) {
+  function highlight(channel: Channel) {
     return {
-      onPointerEnter: (e) => {
+      onPointerEnter: (e: PointerEvent<HTMLElement>) => {
         if (e.pointerType === "mouse") effect(channel, 1);
       },
       onPointerLeave: () => effect(channel, 0),
-      onFocus: (e) => {
+      onFocus: (e: FocusEvent<HTMLElement>) => {
         if (e.currentTarget.matches(":focus-visible")) effect(channel, 1);
       },
       onBlur: () => effect(channel, 0),
     };
   }
-  function startDrag(e) {
+  function startDrag(e: PointerEvent<HTMLElement>) {
     if (drag.current || e.button !== 0 || !e.isPrimary) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const { left, width } = e.currentTarget.getBoundingClientRect();
@@ -138,13 +168,13 @@ export default function TechnologyFactory({ theme }) {
     };
     effect("wheel", 1);
   }
-  function moveDrag(e) {
+  function moveDrag(e: PointerEvent<HTMLElement>) {
     const grip = drag.current;
     if (grip?.id !== e.pointerId) return;
     const turn = ((e.clientX - grip.x) * 1.4) / grip.width;
     effect("turn", Math.max(-0.58, Math.min(0.58, turn)));
   }
-  function endDrag(e) {
+  function endDrag(e: PointerEvent<HTMLElement>) {
     const grip = drag.current;
     if (grip?.id !== e.pointerId) return;
     const dx = e.clientX - grip.x;
@@ -156,15 +186,8 @@ export default function TechnologyFactory({ theme }) {
     effect("turn", 0);
     effect("wheel", 0);
   }
-  function onDialKey(e) {
-    const direction = {
-      ArrowLeft: -1,
-      ArrowDown: -1,
-      ArrowRight: 1,
-      ArrowUp: 1,
-      Enter: 1,
-      " ": 1,
-    }[e.key];
+  function onDialKey(e: KeyboardEvent<HTMLElement>) {
+    const direction = DIAL_KEYS[e.key];
     if (!direction && !["Home", "End"].includes(e.key)) return;
     e.preventDefault();
     if (direction) step(direction);
@@ -172,7 +195,7 @@ export default function TechnologyFactory({ theme }) {
       select(e.key === "Home" ? 0 : jobs.length - 1, e.key === "Home" ? -1 : 1);
   }
   // Easter egg: the tiny carton QR outlines on hover and opens a scannable copy.
-  function showOutline(box) {
+  function showOutline(box: QrBox | null) {
     const el = outline.current;
     if (!el || !stage.current) return;
     stage.current.style.cursor = box || droneOver.current ? "pointer" : "";
@@ -184,27 +207,27 @@ export default function TechnologyFactory({ theme }) {
     el.style.height = `calc(${box.height * 100}% + 6px)`;
   }
   // Easter egg: the drone reacts to a click. Only reported with drone life on.
-  function showDrone(over) {
+  function showDrone(over: boolean) {
     droneOver.current = over;
     if (!stage.current) return;
     const qr = outline.current?.style.opacity === "1";
     stage.current.style.cursor = over || qr ? "pointer" : "";
   }
-  function stagePoint(e) {
-    const rect = stage.current.getBoundingClientRect();
+  function stagePoint(e: MouseEvent<HTMLElement>): StagePoint {
+    const rect = stage.current!.getBoundingClientRect();
     return {
       x: (e.clientX - rect.left) / rect.width,
       y: (e.clientY - rect.top) / rect.height,
     };
   }
-  function probe(e) {
+  function probe(e: PointerEvent<HTMLElement>) {
     if (!active || drag.current || e.pointerType !== "mouse") return;
     player.current?.probe(stagePoint(e));
   }
-  function openQr(e) {
+  function openQr(e: MouseEvent<HTMLElement>) {
     if (!active) return;
     // Touch has no hover, so allow a slightly larger tap target there.
-    const mouse = stage.current.style.cursor === "pointer";
+    const mouse = stage.current!.style.cursor === "pointer";
     const box = player.current?.qrAt(stagePoint(e), mouse ? 0.004 : 0.012);
     if (!box || box.job < 0) {
       player.current?.poke?.(stagePoint(e), mouse ? 0 : 0.01);
@@ -213,9 +236,9 @@ export default function TechnologyFactory({ theme }) {
     setQrJob(box.job);
     dialog.current?.showModal();
   }
-  function glance(e) {
+  function glance(e: PointerEvent<HTMLElement>) {
     if (!active || paused || drag.current || e.pointerType !== "mouse") return;
-    const rect = stage.current.getBoundingClientRect();
+    const rect = stage.current!.getBoundingClientRect();
     player.current?.look({
       x: (e.clientX - rect.left) / rect.width,
       y: (e.clientY - rect.top) / rect.height,
@@ -419,7 +442,7 @@ export default function TechnologyFactory({ theme }) {
         aria-label="Scan QR code"
         onClose={() => setQrJob(null)}
         onClick={(e) => {
-          if (e.target === e.currentTarget) dialog.current.close();
+          if (e.target === e.currentTarget) dialog.current!.close();
         }}
         className="m-auto rounded-2xl outline-none border border-gray-200 bg-white p-0 text-gray-900 shadow-xl backdrop:bg-black/50 dark:border-gray-700 dark:bg-dark-card dark:text-white"
       >
@@ -428,7 +451,7 @@ export default function TechnologyFactory({ theme }) {
             <button
               type="button"
               aria-label="Close"
-              onClick={() => dialog.current.close()}
+              onClick={() => dialog.current!.close()}
               className={
                 "absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-full text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white " +
                 focus

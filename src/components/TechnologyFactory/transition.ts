@@ -5,17 +5,25 @@ import {
   PlaneGeometry,
   ShaderMaterial,
   Vector2,
+  type IUniform,
+  type Scene,
+  type WebGLRenderer,
 } from "three";
+import type { Pose } from "./types";
 
 const BLEND_MS = 420;
 const TURN_MS = 250;
 const RETURN_MS = 410;
-const ease = (t) => t * t * (3 - 2 * t);
+const ease = (t: number) => t * t * (3 - 2 * t);
 
 // Manual changes share the player's clock. Keep one frozen GPU frame just
 // for the blend, with the key and dial left live for input during the change.
-export function createTransition(scene, renderer) {
-  const uniforms = {
+export function createTransition(scene: Scene, renderer: WebGLRenderer) {
+  const uniforms: {
+    outgoing: IUniform<FramebufferTexture | null>;
+    progress: IUniform<number>;
+    direction: IUniform<number>;
+  } = {
     outgoing: { value: null },
     progress: { value: 0 },
     direction: { value: 1 },
@@ -60,7 +68,8 @@ export function createTransition(scene, renderer) {
   // Include the blend shader in the player's initial compileAsync pass.
   layer.visible = false;
   scene.add(layer);
-  let start, from, peak, captionMotion;
+  let start: number, from: number, peak: number;
+  let captionMotion: Animation | undefined;
   let turning = false;
 
   function clearFrame() {
@@ -76,7 +85,7 @@ export function createTransition(scene, renderer) {
     },
     // Call immediately after drawing the old pose. On repeated input this
     // captures the partly blended image, so each click starts where we are.
-    begin(direction, turn, caption) {
+    begin(direction: number, turn: number, caption?: HTMLElement | null) {
       clearFrame();
       const { width, height } = renderer.domElement;
       const snapshot = new FramebufferTexture(width, height);
@@ -99,7 +108,7 @@ export function createTransition(scene, renderer) {
         { duration: BLEND_MS, easing: "cubic-bezier(.22,.61,.36,1)" }
       );
     },
-    update(time, pose) {
+    update(time: number, pose: Pick<Pose, "turn">) {
       const ms = Math.max(0, time - start);
       if (ms >= BLEND_MS) clearFrame();
       else uniforms.progress.value = ms / BLEND_MS;
@@ -128,3 +137,5 @@ export function createTransition(scene, renderer) {
     },
   };
 }
+
+export type Transition = ReturnType<typeof createTransition>;

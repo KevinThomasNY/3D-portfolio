@@ -5,27 +5,52 @@ import {
   Scene,
   Vector3,
   WebGLRenderer,
+  type Box3,
+  type Group,
+  type Material,
+  type Object3D,
+  type Source,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { createResolution } from "./resolution";
-import { createStudio } from "./studio";
-import { createTransition } from "./transition";
-import { createDroneLife } from "./drone";
+import { createResolution, type Resolution } from "./resolution";
+import { createStudio, type Studio } from "./studio";
+import { createTransition, type Transition } from "./transition";
+import { createDroneLife, type DroneLife } from "./drone";
 import { features } from "./features";
 import { jobs, wrap } from "./jobs";
+import type { Channel, Pose, QrBox, StagePoint } from "./types";
+import type { Theme } from "../../types";
+import { isMesh, isSkinnedMesh } from "../../utils/three";
+
+export interface PlayerOptions {
+  job: number;
+  paused: boolean;
+  theme: Theme;
+  onJob: (job: number) => void;
+  onReady: () => void;
+  onFailure: () => void;
+  onQr?: (box: QrBox | null) => void;
+  onDrone?: (over: boolean) => void;
+}
+
+// Anything releaseModel frees: geometries, materials, skeletons and textures.
+interface Releasable {
+  dispose(): void;
+  source?: Source;
+}
 
 const SHOWCASE = 210;
 const HOLD_START = 196;
 const HOLD_END = 270;
 
-function releaseModel(root) {
-  const resources = new Set();
+function releaseModel(root: Object3D) {
+  const resources = new Set<Releasable>();
   root.traverse((part) => {
-    if (!part.isMesh) return;
+    if (!isMesh(part)) return;
     resources.add(part.geometry);
-    resources.add(part.material);
-    if (part.skeleton) resources.add(part.skeleton);
+    resources.add(part.material as Material);
+    if (isSkinnedMesh(part) && part.skeleton) resources.add(part.skeleton);
     for (const value of Object.values(part.material)) {
       if (value?.isTexture) resources.add(value);
     }
@@ -39,43 +64,59 @@ function releaseModel(root) {
 // A player owns exactly one canvas. React only receives changes to the caption
 // and loading state. Animation and hover do not update the component tree.
 export function createPlayer(
-  canvas,
-  { job, paused, theme, onJob, onReady, onFailure, onQr, onDrone }
+  canvas: HTMLCanvasElement,
+  {
+    job,
+    paused,
+    theme,
+    onJob,
+    onReady,
+    onFailure,
+    onQr,
+    onDrone,
+  }: PlayerOptions
 ) {
   const mobile = window.innerWidth < 640;
   const interval = 1000 / (mobile ? 24 : 30);
-  let resolution;
+  // These are assigned in open() and only used once the model is ready.
+  let resolution: Resolution;
   const scene = new Scene();
   const camera = new OrthographicCamera(-0.416, 0.416, 0.22, -0.22, 0.05, 4);
   camera.position.set(0.376, 0.613638, 1.931852);
   camera.rotation.x = -Math.PI / 12;
 
-  let renderer, mixer, root, studio, transition, eyes, key;
+  let renderer: WebGLRenderer,
+    mixer: AnimationMixer,
+    root: Group,
+    studio: Studio,
+    transition: Transition,
+    eyes: Object3D,
+    key: Object3D;
   let ready = false,
     presented = false,
     disposed = false,
     visible = false;
-  let endFrame;
+  let endFrame: number;
   let frame = jobs[job].start + SHOWCASE;
   let raf = 0,
     previous = 0,
     due = 0,
     wake = 0,
     holdStart = 0;
-  let pointer = null;
+  let pointer: StagePoint | null = null;
   // The carton QR is a small easter egg. Track it against the last drawn frame.
-  let probe = null,
-    hovered = null,
-    carton;
-  const labels = [];
+  let probe: StagePoint | null = null,
+    hovered: QrBox | null = null,
+    carton: Object3D | undefined;
+  const labels: Object3D[] = [];
   const corner = new Vector3();
   // Drone personality (features.droneLife). Null keeps the original drone.
-  let life = null,
+  let life: DroneLife | null = null,
     lifeTimer = 0,
     droneOver = false;
-  const pose = { x: 0, y: 0, key: 0, wheel: 0, turn: 0, press: 0 };
-  const target = { ...pose };
-  const channels = Object.keys(target);
+  const pose: Pose = { x: 0, y: 0, key: 0, wheel: 0, turn: 0, press: 0 };
+  const target: Pose = { ...pose };
+  const channels = Object.keys(target) as Channel[];
   const controller = new AbortController();
   const { signal } = controller;
 
@@ -103,11 +144,11 @@ export function createPlayer(
 
   // Screen box of the visible QR in stage fractions, or null while the carton
   // is away, inside the dark recess or not yet drawn.
-  function qrBox() {
+  function qrBox(): QrBox | null {
     if (!presented || !carton || carton.position.z < -0.023) return null;
     const label = labels.find((m) => m.visible);
     if (!label) return null;
-    const { min, max } = label.userData.qr;
+    const { min, max }: Box3 = label.userData.qr;
     let x0 = 1,
       x1 = 0,
       y0 = 1,
@@ -137,8 +178,9 @@ export function createPlayer(
       job: label.userData.job,
     };
   }
-  function qrAt(position, pad = 0.004) {
-    const box = position && qrBox();
+  function qrAt(position: StagePoint | null, pad = 0.004): QrBox | null {
+    if (!position) return null;
+    const box = qrBox();
     if (!box) return null;
     const inside =
       position.x >= box.x - pad &&
@@ -148,7 +190,7 @@ export function createPlayer(
     return inside ? box : null;
   }
   // Screen box of the drone's body and fans, like qrBox.
-  function droneAt(position, pad = 0) {
+  function droneAt(position: StagePoint | null, pad = 0): boolean {
     if (!life || !presented || !position) return false;
     let x0 = 1,
       x1 = 0,
@@ -223,7 +265,7 @@ export function createPlayer(
     const now = performance.now();
     lifeTimer = setTimeout(schedule, Math.max(0, life.nextBlink() - now));
   }
-  function hold(local) {
+  function hold(local: number) {
     previous = 0;
     holdStart = performance.now();
     wake = setTimeout(() => {
@@ -272,7 +314,7 @@ export function createPlayer(
       );
     } else target.x = target.y = 0;
   }
-  function tick(t) {
+  function tick(t: number) {
     raf = 0;
     if (!canDraw()) return;
     if (t + 1 < due) {
@@ -378,8 +420,8 @@ export function createPlayer(
     root = model.scene;
     scene.add(root);
     carton = root.getObjectByName("Carton");
-    eyes = root.getObjectByName("Eyes");
-    key = root.getObjectByName("GEO_Pause_Button");
+    eyes = root.getObjectByName("Eyes")!;
+    key = root.getObjectByName("GEO_Pause_Button")!;
     mixer = new AnimationMixer(root);
     const clip = model.animations[0];
     endFrame = Math.round(clip.duration * 30) + 1;
@@ -419,7 +461,7 @@ export function createPlayer(
   open().catch(fail);
   return {
     dispose,
-    async setTheme(next) {
+    async setTheme(next: Theme) {
       if (theme === next) return;
       theme = next;
       if (!ready || disposed) return;
@@ -432,7 +474,7 @@ export function createPlayer(
         if (next === theme) fail();
       }
     },
-    select(index, direction, caption) {
+    select(index: number, direction: number, caption?: HTMLElement | null) {
       if (canDraw() && presented) {
         draw();
         transition.begin(direction, pose.turn, caption);
@@ -443,7 +485,7 @@ export function createPlayer(
       target.turn = 0;
       sync();
     },
-    setPaused(value) {
+    setPaused(value: boolean) {
       paused = value;
       pose.x = pose.y = target.x = target.y = 0;
       life?.pause(value, performance.now());
@@ -451,29 +493,32 @@ export function createPlayer(
       target.press = 0;
       sync();
     },
-    effect(channel, value) {
+    effect(channel: Channel, value: number) {
       if (!presented) return;
       if (channel === "turn" && value) transition.takeDial();
       target[channel] = value;
       schedule();
     },
-    look(position) {
+    look(position: StagePoint | null) {
       pointer = position;
       if (wake) schedule();
     },
     // Hover tracking for the QR. Works while paused because it reads the
     // last drawn frame instead of requesting a new one.
-    probe(position) {
+    probe(position: StagePoint | null) {
       probe = position;
       report();
     },
     qrAt,
     droneAt,
     // Easter egg: a click on the drone makes it hop and grin.
-    poke(position, pad) {
+    poke(position: StagePoint, pad: number) {
+      // droneAt is only true while drone life is on.
       if (!droneAt(position, pad)) return false;
-      if (life.poke(performance.now())) schedule();
+      if (life?.poke(performance.now())) schedule();
       return true;
     },
   };
 }
+
+export type Player = ReturnType<typeof createPlayer>;

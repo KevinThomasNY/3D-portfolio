@@ -1,4 +1,12 @@
-import { Euler, MathUtils, Quaternion, Vector3 } from "three";
+import {
+  Euler,
+  MathUtils,
+  Quaternion,
+  Vector3,
+  type AnimationMixer,
+  type Object3D,
+} from "three";
+import type { Pose } from "./types";
 
 // Drone personality, enabled by features.droneLife. Everything here is layered
 // on top of the authored take each draw and undone right after the render, so
@@ -19,7 +27,7 @@ const HOP = 0.0028;
 const POKE = 1600;
 
 // Trailing weighted average: gives the body a little inertia.
-function trail(values, taps) {
+function trail(values: Float32Array, taps: number): Float32Array {
   const out = new Float32Array(values.length);
   for (let f = 0; f < values.length; f++) {
     let sum = 0,
@@ -34,7 +42,7 @@ function trail(values, taps) {
   return out;
 }
 // Closedness of one blink, 0 open to 1 shut, at ms since it began.
-function blinkAt(ms) {
+function blinkAt(ms: number): number {
   if (ms < 0) return 0;
   if (ms < 60) return ms / 60;
   if (ms < 100) return 1;
@@ -42,7 +50,7 @@ function blinkAt(ms) {
   return 0;
 }
 // Startled hop height at ms since the poke.
-function hopAt(ms) {
+function hopAt(ms: number): number {
   if (ms < 0 || ms > 480) return 0;
   if (ms < 150) {
     const k = ms / 150;
@@ -55,15 +63,21 @@ function hopAt(ms) {
   return HOP * 0.18 * Math.sin((Math.PI * (ms - 330)) / 150);
 }
 
-export function createDroneLife(root, mixer, frames) {
-  const drone = root.getObjectByName("Drone");
-  const eyes = root.getObjectByName("Eyes");
-  const pad = root.getObjectByName("GEO_Pad_L");
-  const carton = root.getObjectByName("Carton");
-  const payloads = ["Payload_L", "Payload_C", "Payload_R"].map((name) =>
-    root.getObjectByName(name)
+export function createDroneLife(
+  root: Object3D,
+  mixer: AnimationMixer,
+  frames: number
+) {
+  // The take always contains these nodes. A missing one throws, and the
+  // player then falls back to the original drone.
+  const drone = root.getObjectByName("Drone")!;
+  const eyes = root.getObjectByName("Eyes")!;
+  const pad = root.getObjectByName("GEO_Pad_L")!;
+  const carton = root.getObjectByName("Carton")!;
+  const payloads = ["Payload_L", "Payload_C", "Payload_R"].map(
+    (name) => root.getObjectByName(name)!
   );
-  const grips = [];
+  const grips: { node: Object3D; payload: number }[] = [];
   root.traverse((node) => {
     if (!/^ANC_.*_Grip_L$/.test(node.name)) return;
     let up = node.parent;
@@ -102,7 +116,7 @@ export function createDroneLife(root, mixer, frames) {
     carry[f] = best < 0.0015 ? held : -1;
     shipZ[f] = carton.position.z;
   }
-  const at = (array, f) => array[clamp(f, 0, n - 1)];
+  const at = (array: ArrayLike<number>, f: number) => array[clamp(f, 0, n - 1)];
 
   // Perched on the charging dock, where it rests between deliveries.
   const perch = new Float32Array(n);
@@ -197,7 +211,15 @@ export function createDroneLife(root, mixer, frames) {
   const euler = new Euler(),
     turn = new Quaternion(),
     lift = new Vector3();
-  const saved = {
+  const saved: {
+    position: Vector3;
+    quaternion: Quaternion;
+    eyes: Vector3;
+    scale: Vector3;
+    payload: Object3D | null;
+    payloadPosition: Vector3;
+    payloadQuaternion: Quaternion;
+  } = {
     position: new Vector3(),
     quaternion: new Quaternion(),
     eyes: new Vector3(),
@@ -206,13 +228,18 @@ export function createDroneLife(root, mixer, frames) {
     payloadPosition: new Vector3(),
     payloadQuaternion: new Quaternion(),
   };
-  const sample = (array, frame) => {
+  const sample = (array: Float32Array, frame: number) => {
     const i = clamp(Math.floor(frame), 0, n - 1),
       j = Math.min(i + 1, n - 1);
     return lerp(array[i], array[j], frame - Math.floor(frame));
   };
 
-  function apply(frame, now, gaze, paused) {
+  function apply(
+    frame: number,
+    now: number,
+    gaze: Pick<Pose, "x" | "y">,
+    paused: boolean
+  ) {
     saved.position.copy(drone.position);
     saved.quaternion.copy(drone.quaternion);
     saved.eyes.copy(eyes.position);
@@ -338,9 +365,9 @@ export function createDroneLife(root, mixer, frames) {
     drone,
     apply,
     restore,
-    perch: (frame) => sample(perch, frame),
+    perch: (frame: number) => sample(perch, frame),
     // True while a time-driven move still needs draws.
-    busy(now) {
+    busy(now: number) {
       return (
         now < blinkEnd ||
         now - pokeAt < POKE ||
@@ -349,7 +376,7 @@ export function createDroneLife(root, mixer, frames) {
       );
     },
     nextBlink: () => nextBlink,
-    pause(on, now) {
+    pause(on: boolean, now: number) {
       if (on === dozing) return;
       dozing = on;
       if (on) dozeAt = now;
@@ -358,7 +385,7 @@ export function createDroneLife(root, mixer, frames) {
         nextBlink = now + 1500 + Math.random() * 2000;
       }
     },
-    poke(now) {
+    poke(now: number) {
       if (now - pokeAt < 700) return false;
       pokeAt = now;
       blinkStart = blinkEnd = -1e9;
@@ -366,3 +393,5 @@ export function createDroneLife(root, mixer, frames) {
     },
   };
 }
+
+export type DroneLife = ReturnType<typeof createDroneLife>;

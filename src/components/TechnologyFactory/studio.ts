@@ -1,4 +1,50 @@
 import * as T from "three";
+import type { Theme } from "../../types";
+import { isMesh, isSkinnedMesh } from "../../utils/three";
+
+// Uniforms shared by every studio material. Each material gets a copy of this
+// object, so all of them point at the same uniform values.
+interface StudioUniforms {
+  relief: T.IUniform<T.Texture | null>;
+  monogram: T.IUniform<T.DataTexture | null>;
+  caps: T.IUniform<T.Texture | null>;
+  // Assigned from the model's own atlas while the materials are replaced.
+  art: T.IUniform<T.Texture | null>;
+  glyph: T.IUniform<T.CanvasTexture>;
+  daylight: T.IUniform<number>;
+  cartonZ: T.IUniform<number>;
+  turn: T.IUniform<number>;
+  wheelOver: T.IUniform<number>;
+  keyOver: T.IUniform<number>;
+  paused: T.IUniform<number>;
+  scan: T.IUniform<number>;
+  headX: T.IUniform<number>;
+  headY: T.IUniform<number>;
+  phase: T.IUniform<number>;
+  stands: T.IUniform<T.Vector3>;
+  heights: T.IUniform<T.Vector3>;
+  drone: T.IUniform<T.Vector2>;
+  // Added once the skinned mechanism is found. Only materials created after
+  // that point receive them.
+  applicatorJoint?: T.IUniform<number>;
+  feed?: T.IUniform<number>;
+  discJoints?: T.IUniform<T.Vector3>;
+}
+
+interface StudioOptions {
+  path?: string;
+  baking?: boolean;
+}
+
+// Shader variant for each named mesh. Unlisted meshes use DETAIL.
+const MESH_TAGS: Partial<Record<string, string>> = {
+  BeltSurface: "BELT",
+  GEO_Thumbwheel_Surface: "WHEEL",
+  GEO_Pause_Button_Surface: "KEY",
+  CartonAssembly: "BOX",
+  Mechanism: "MACHINE",
+  Rollers: "DRUM",
+};
 
 // Fixed orthographic camera. The studio render supplies the static radiance,
 // while the original housing still occludes moving geometry in the depth buffer.
@@ -328,12 +374,12 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-function legend() {
+function legend(): T.CanvasTexture {
   // Both states are rasterized once. Playback only selects between them.
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 320;
-  const ctx = c.getContext("2d");
+  const ctx = c.getContext("2d")!;
   ctx.fillStyle = "#fff";
   ctx.font = "600 89px system-ui";
   ctx.textBaseline = "middle";
@@ -386,15 +432,15 @@ void main(){
 }`;
 
 export function createStudio(
-  scene,
-  root,
-  canvas,
-  { path = "/factory/studio", baking = false } = {}
+  scene: T.Scene,
+  root: T.Object3D,
+  canvas: HTMLCanvasElement,
+  { path = "/factory/studio", baking = false }: StudioOptions = {}
 ) {
   const texture = new T.TextureLoader();
-  const cache = new Map();
+  const cache = new Map<string, Promise<T.Texture>>();
   let hd = canvas.width > 1248;
-  function load(name) {
+  function load(name: string): Promise<T.Texture> {
     if (!cache.has(name)) {
       const image = texture
         .loadAsync(`${path}/${name}.webp?v=dock1`)
@@ -406,30 +452,28 @@ export function createStudio(
         });
       cache.set(name, image);
     }
-    return cache.get(name);
+    return cache.get(name)!;
   }
-  const u = { relief: { value: null }, monogram: { value: null } };
-  for (const key of [
-    "caps",
-    "art",
-    "glyph",
-    "daylight",
-    "cartonZ",
-    "turn",
-    "wheelOver",
-    "keyOver",
-    "paused",
-    "scan",
-    "headX",
-    "headY",
-    "phase",
-  ])
-    u[key] = { value: 0 };
-  u.caps.value = null;
-  u.stands = { value: new T.Vector3() };
-  u.heights = { value: new T.Vector3() };
-  u.drone = { value: new T.Vector2() };
-  u.glyph.value = legend();
+  const u: StudioUniforms = {
+    relief: { value: null },
+    monogram: { value: null },
+    caps: { value: null },
+    art: { value: null },
+    glyph: { value: legend() },
+    daylight: { value: 0 },
+    cartonZ: { value: 0 },
+    turn: { value: 0 },
+    wheelOver: { value: 0 },
+    keyOver: { value: 0 },
+    paused: { value: 0 },
+    scan: { value: 0 },
+    headX: { value: 0 },
+    headY: { value: 0 },
+    phase: { value: 0 },
+    stands: { value: new T.Vector3() },
+    heights: { value: new T.Vector3() },
+    drone: { value: new T.Vector2() },
+  };
   const backdrop = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
@@ -444,27 +488,28 @@ export function createStudio(
   backdrop.frustumCulled = false;
   backdrop.renderOrder = -100;
   scene.add(backdrop);
-  const belt = root.getObjectByName("Belt_Phase"),
-    head = root.getObjectByName("Print_Z"),
-    carton = root.getObjectByName("Carton"),
-    spool = root.getObjectByName("GEO_Spool"),
-    bot = root.getObjectByName("Drone"),
-    eyes = root.getObjectByName("Eyes");
-  const stands = ["Puck_L", "Puck_C", "Puck_R"].map((n) =>
-    root.getObjectByName(n)
+  // The factory model always contains these nodes.
+  const belt = root.getObjectByName("Belt_Phase")!,
+    head = root.getObjectByName("Print_Z")!,
+    carton = root.getObjectByName("Carton")!,
+    spool = root.getObjectByName("GEO_Spool")!,
+    bot = root.getObjectByName("Drone")!,
+    eyes = root.getObjectByName("Eyes")!;
+  const stands = ["Puck_L", "Puck_C", "Puck_R"].map(
+    (n) => root.getObjectByName(n)!
   );
-  const cuts = [],
-    animated = [];
+  const cuts: { node: T.Object3D; cut: T.IUniform<number> }[] = [],
+    animated: T.Mesh[] = [];
   root.traverse((m) => {
-    if (!m.isMesh) return;
+    if (!isMesh(m)) return;
     m.frustumCulled = false;
     if (m.userData.frames) animated.push(m);
     if (m.name === "Housing") {
       // Remove just the original embossed legend from depth, keeping the bezel.
       const geo = m.geometry,
-        idx = geo.index.array,
+        idx = geo.index!.array,
         pos = geo.attributes.position;
-      const keep = [];
+      const keep: number[] = [];
       for (let i = 0; i < idx.length; i += 3) {
         if (pos.getZ(idx[i]) > 0.0907) continue;
         keep.push(idx[i], idx[i + 1], idx[i + 2]);
@@ -478,16 +523,7 @@ export function createStudio(
       return;
     }
     const reveal = m.userData.reveal;
-    let tag = reveal
-      ? "BADGE"
-      : {
-          BeltSurface: "BELT",
-          GEO_Thumbwheel_Surface: "WHEEL",
-          GEO_Pause_Button_Surface: "KEY",
-          CartonAssembly: "BOX",
-          Mechanism: "MACHINE",
-          Rollers: "DRUM",
-        }[m.name] || "DETAIL";
+    let tag = reveal ? "BADGE" : MESH_TAGS[m.name] || "DETAIL";
     if (m.name.endsWith("_Carton")) {
       tag = "LABEL";
       // Enlarge the QR print slightly about its own centre. It shares this
@@ -511,7 +547,7 @@ export function createStudio(
     if (m.name.includes("_Wrap_")) tag = "WRAP";
     if (m.userData.printRows) {
       tag = "PACKING";
-      const rows = m.userData.printRows.split("/");
+      const rows: string[] = m.userData.printRows.split("/");
       const pixels = Uint8Array.from(rows.join(""), (ch) =>
         ch === "#" ? 255 : 0
       );
@@ -526,18 +562,23 @@ export function createStudio(
       repeat.needsUpdate = true;
       u.monogram.value = repeat;
     }
-    if (tag === "MACHINE" && m.isSkinnedMesh) {
-      u.applicatorJoint = { value: m.skeleton.bones.indexOf(spool.parent) };
+    if (tag === "MACHINE" && isSkinnedMesh(m)) {
+      const { bones } = m.skeleton;
+      u.applicatorJoint = { value: bones.indexOf(spool.parent as T.Bone) };
       u.feed = { value: 0 };
       u.discJoints = {
         value: new T.Vector3(
-          ...stands.map((node) => m.skeleton.bones.indexOf(node))
+          ...(stands.map((node) => bones.indexOf(node as T.Bone)) as [
+            number,
+            number,
+            number
+          ])
         ),
       };
     }
     const cut = { value: 1 };
-    if (reveal) cuts.push({ node: root.getObjectByName(reveal), cut });
-    u.art.value = m.material.map;
+    if (reveal) cuts.push({ node: root.getObjectByName(reveal)!, cut });
+    u.art.value = (m.material as T.MeshStandardMaterial).map;
     m.material = new T.ShaderMaterial({
       defines: { [tag]: 1 },
       uniforms: { ...u, cut },
@@ -546,13 +587,13 @@ export function createStudio(
       side: T.DoubleSide,
     });
   });
-  u.art.value.generateMipmaps = true;
-  u.art.value.minFilter = T.LinearMipmapLinearFilter;
+  u.art.value!.generateMipmaps = true;
+  u.art.value!.minFilter = T.LinearMipmapLinearFilter;
   const mask = baking
     ? null
     : texture.loadAsync(`${path}/relief.webp?v=seated`);
   let request = 0;
-  async function theme(name) {
+  async function theme(name: Theme): Promise<boolean> {
     const id = ++request;
     const standard = "base-" + name;
     const [base, caps, shadow] = await Promise.all([
@@ -571,9 +612,16 @@ export function createStudio(
     u.relief.value = shadow;
     return true;
   }
-  function update(f, local, paused, key, wheel, turn) {
+  function update(
+    f: number,
+    local: number,
+    paused: boolean,
+    key: number,
+    wheel: number,
+    turn: number
+  ) {
     for (const mesh of animated) {
-      const v = mesh.userData.frames;
+      const v: number[] = mesh.userData.frames;
       let show = false;
       for (let i = 0; i < v.length; i += 2)
         if (f >= v[i] && f < v[i + 1]) {
@@ -588,7 +636,7 @@ export function createStudio(
     // Two repeats per revolution. Derive travel from the animated roll so
     // the ribbon stays in sync through pauses, seeks and project changes.
     const q = spool.quaternion;
-    u.feed.value = (2 * Math.atan2(q.z, q.w)) / Math.PI;
+    u.feed!.value = (2 * Math.atan2(q.z, q.w)) / Math.PI;
     for (let i = 0; i < 3; i++) {
       u.stands.value.setComponent(i, stands[i].position.x);
       u.heights.value.setComponent(i, stands[i].position.y);
@@ -608,8 +656,8 @@ export function createStudio(
         glance
       );
     }
-    u.headX.value = head.parent.position.x;
-    u.headY.value = head.position.y + head.parent.position.y;
+    u.headX.value = head.parent!.position.x;
+    u.headY.value = head.position.y + head.parent!.position.y;
     const pass = local % 40;
     u.scan.value =
       local > 50 &&
@@ -629,13 +677,13 @@ export function createStudio(
     u.caps.value?.dispose();
     u.glyph.value.dispose();
     u.monogram.value?.dispose();
-    u.art.value.dispose();
-    u.art.value.source.data.close?.();
+    u.art.value!.dispose();
+    u.art.value!.source.data.close?.();
     u.relief.value?.dispose();
   }
   // Upgrade once if the tab moves to a denser display. Never download an
   // additional lower-resolution texture just because the viewport shrank.
-  function upgrade(name, redraw) {
+  function upgrade(name: Theme, redraw: () => void) {
     if (hd || canvas.width <= 1248) return;
     hd = true;
     theme(name)
@@ -651,3 +699,5 @@ export function createStudio(
     dispose,
   };
 }
+
+export type Studio = ReturnType<typeof createStudio>;
