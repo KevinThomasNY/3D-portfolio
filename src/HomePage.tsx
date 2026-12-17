@@ -7,10 +7,11 @@ import Contact from "./components/Contact";
 import Technologies from "./components/Technologies";
 import TechnologyFactory from "./components/TechnologyFactory";
 import Footer from "./components/Footer";
+import type { Theme } from "./types";
 
 export default function HomePage() {
-  const [theme, setTheme] = useState(() => {
-    return localStorage.getItem("theme") ?? "dark";
+  const [theme, setTheme] = useState<Theme>(() => {
+    return (localStorage.getItem("theme") as Theme | null) ?? "dark";
   });
 
   useEffect(() => {

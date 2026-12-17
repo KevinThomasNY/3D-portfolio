@@ -15,10 +15,6 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
-    /* Migration: let .js/.jsx files compile until every file is converted */
-    "allowJs": true,
-    "checkJs": false,
-
     /* Type checking */
     "strict": true,
     "noUnusedLocals": true,
