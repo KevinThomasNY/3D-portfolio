@@ -495,7 +495,7 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
         className="m-auto rounded-2xl outline-none border border-gray-200 bg-white p-0 text-gray-900 shadow-xl backdrop:bg-black/50 dark:border-gray-700 dark:bg-dark-card dark:text-white"
       >
         {qrJob !== null && (
-          <div className="relative flex w-64 flex-col items-center gap-3 px-6 pb-6 pt-8">
+          <div className="relative flex w-64 flex-col items-center gap-3 px-6 pb-6 pt-14">
             <button
               type="button"
               aria-label="Close"
