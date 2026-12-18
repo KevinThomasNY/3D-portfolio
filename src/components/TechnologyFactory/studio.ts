@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { Theme } from "../../types";
+import type { Theme } from "../../theme";
 import { isMesh, isSkinnedMesh } from "../../utils/sceneGraph";
 
 // Uniforms shared by every studio material. Each material gets a copy of this

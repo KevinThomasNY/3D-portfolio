@@ -6,12 +6,16 @@ import {
   HiOutlineCode,
 } from "react-icons/hi";
 import type { IconType } from "react-icons";
+import { SECTION_ID } from "../constants";
+import SectionHeading from "./SectionHeading";
 
 interface SkillCategory {
   id: number;
   title: string;
   icon: IconType;
   skills: string[];
+  // Spans both grid columns on medium screens and up.
+  fullWidth?: boolean;
 }
 
 const skillsData: SkillCategory[] = [
@@ -59,6 +63,7 @@ const skillsData: SkillCategory[] = [
       "Kotlin",
       "C#",
     ],
+    fullWidth: true,
   },
 ];
 
@@ -68,7 +73,7 @@ function SkillCard({ category }: { category: SkillCategory }) {
   return (
     <div
       className={`group rounded-xl border border-gray-200 bg-white p-5 transition-all duration-300 hover:border-accent-green hover:bg-gray-50 dark:border-gray-700 dark:bg-dark-card dark:hover:border-accent-green dark:hover:bg-dark-card/80
-        ${category.id === 5 ? "md:col-span-2" : ""}
+        ${category.fullWidth ? "md:col-span-2" : ""}
       `}
     >
       <div className="mb-4 flex items-center gap-3">
@@ -95,8 +100,11 @@ function SkillCard({ category }: { category: SkillCategory }) {
 
 export default function Technologies() {
   return (
-    <div id="tech" className="mx-auto max-w-6xl p-4 pb-24 pt-24">
-      <h1 className="text-4xl md:pb-12 md:text-6xl">Technologies</h1>
+    <div
+      id={SECTION_ID.Technologies}
+      className="mx-auto max-w-6xl p-4 pb-24 pt-24"
+    >
+      <SectionHeading>Technologies</SectionHeading>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {skillsData.map((category) => (
           <SkillCard key={category.id} category={category} />

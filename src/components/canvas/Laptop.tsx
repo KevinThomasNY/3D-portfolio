@@ -11,12 +11,18 @@ import {
 } from "@react-three/drei";
 import CanvasLoader from "../Loader";
 import type { ThemeProps } from "../../types";
+import { CANVAS_DPR, STUDIO_HDRI, backgroundRoute } from "../../constants";
+
+const MODEL_PATH = "./models/laptop.gltf";
+// Color of the light the laptop screen casts.
+const SCREEN_GLOW_COLOR = "#0F1624";
+
 const Experience = ({ theme }: ThemeProps) => {
-  const computer = useGLTF("./models/laptop.gltf");
-  const src = theme === "dark" ? "/dark" : "/light";
+  const computer = useGLTF(MODEL_PATH);
+  const src = backgroundRoute(theme);
   return (
     <>
-      <Environment path="/hdri/" files="potsdamer_platz_1k.hdr" />
+      <Environment path={STUDIO_HDRI.path} files={STUDIO_HDRI.files} />
       <PresentationControls
         global
         rotation={[0.13, 0.1, 0]}
@@ -30,7 +36,7 @@ const Experience = ({ theme }: ThemeProps) => {
             width={2.5}
             height={1.65}
             intensity={65}
-            color={"#0F1624"}
+            color={SCREEN_GLOW_COLOR}
             rotation={[-0.1, Math.PI, 0]}
             position={[0, 0.55, -1.15]}
           />
@@ -55,7 +61,7 @@ const Experience = ({ theme }: ThemeProps) => {
 export default function Laptop({ theme }: ThemeProps) {
   return (
     <Canvas
-      dpr={[1, 1.5]}
+      dpr={CANVAS_DPR}
       style={{ touchAction: "none", zIndex: 1 }}
       camera={{
         fov: 45,

@@ -20,7 +20,7 @@ import { createDroneLife, type DroneLife } from "./drone";
 import { features } from "./features";
 import { jobs, wrap } from "./jobs";
 import type { Channel, Pose, QrBox, StagePoint } from "./types";
-import type { Theme } from "../../types";
+import type { Theme } from "../../theme";
 import { isMesh, isSkinnedMesh } from "../../utils/sceneGraph";
 
 export interface PlayerOptions {

@@ -1,4 +1,5 @@
 import { githubProfileUrl, linkedInProfileUrl } from "../profileLinks";
+import ExternalLink from "./ExternalLink";
 
 export default function Footer() {
   return (
@@ -10,24 +11,20 @@ export default function Footer() {
           </span>
           <ul className="mt-3 flex flex-wrap items-center text-sm font-medium sm:mt-0">
             <li>
-              <a
+              <ExternalLink
                 href={githubProfileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="mr-4 hover:underline md:mr-6 "
               >
                 Github
-              </a>
+              </ExternalLink>
             </li>
             <li>
-              <a
+              <ExternalLink
                 href={linkedInProfileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="mr-4 hover:underline md:mr-6"
               >
                 LinkedIn
-              </a>
+              </ExternalLink>
             </li>
             <li>
               <a href="#" className="hover:underline">

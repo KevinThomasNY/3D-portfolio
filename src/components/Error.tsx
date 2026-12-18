@@ -9,31 +9,42 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import useMediaQuery from "../hooks/useMediaQuery";
+import { MEDIA_QUERY, ROUTE } from "../constants";
+import { DEFAULT_THEME, THEME_STORAGE_KEY, applyDarkModeClass } from "../theme";
 
 const Homelab = lazy(() => import("./canvas/Homelab"));
 
+// Maps a position within a span to -1 at its start and 1 at its end.
+function toSignedOffset(position: number, start: number, size: number) {
+  return ((position - start) / size) * 2 - 1;
+}
+
 export default function Error() {
   const navigate = useNavigate();
-  const theme = localStorage.getItem("theme") || "dark";
+  const theme = localStorage.getItem(THEME_STORAGE_KEY) || DEFAULT_THEME;
   const pointer = useRef({ x: 0, y: 0 });
   const [modelReady, setModelReady] = useState(false);
-  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useMediaQuery(MEDIA_QUERY.ReducedMotion);
 
   const handleModelReady = useCallback(() => setModelReady(true), []);
 
   useEffect(() => {
-    if (theme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    applyDarkModeClass(theme);
   }, [theme]);
 
   const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
     if (reducedMotion) return;
     const bounds = event.currentTarget.getBoundingClientRect();
-    pointer.current.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
-    pointer.current.y = ((event.clientY - bounds.top) / bounds.height) * 2 - 1;
+    pointer.current.x = toSignedOffset(
+      event.clientX,
+      bounds.left,
+      bounds.width
+    );
+    pointer.current.y = toSignedOffset(
+      event.clientY,
+      bounds.top,
+      bounds.height
+    );
   };
 
   const resetPointer = () => {
@@ -56,7 +67,7 @@ export default function Error() {
           </p>
           <button
             className="focus:shadow-outline mt-8 rounded-md bg-accent-green px-6 py-3 font-bold text-white shadow-[0_12px_36px_rgba(63,207,142,0.18)] transition duration-300 hover:-translate-y-0.5 hover:bg-dark-green focus:outline-none focus:ring-2 focus:ring-accent-green focus:ring-offset-4 focus:ring-offset-off-white dark:focus:ring-offset-dark-bg"
-            onClick={() => navigate("/")}
+            onClick={() => navigate(ROUTE.Home)}
           >
             Go to Home Page
           </button>

@@ -1,14 +1,17 @@
 import "flowbite";
 import { githubProfileUrl, linkedInProfileUrl } from "../profileLinks";
 import type { ThemeProps } from "../types";
+import { SECTION_ID, imageUrl } from "../constants";
+import { oppositeTheme } from "../theme";
+import ExternalLink from "./ExternalLink";
 
 interface NavbarProps extends ThemeProps {
   toggleTheme: () => void;
 }
 
 const sectionLinks = [
-  { href: "#projects", label: "Projects" },
-  { href: "#tech", label: "Technologies" },
+  { href: `#${SECTION_ID.Projects}`, label: "Projects" },
+  { href: `#${SECTION_ID.Technologies}`, label: "Technologies" },
 ];
 
 export default function Navbar({ theme, toggleTheme }: NavbarProps) {
@@ -28,38 +31,30 @@ export default function Navbar({ theme, toggleTheme }: NavbarProps) {
           >
             <img
               className="w-5 md:w-6"
-              src={
-                theme === "dark"
-                  ? "./images/light_mode.png"
-                  : "./images/dark_mode.png"
-              }
+              src={imageUrl(`${oppositeTheme(theme)}_mode.png`)}
               alt="light_mode"
             />
           </button>
-          <a
+          <ExternalLink
             href={githubProfileUrl}
-            target="_blank"
-            rel="noopener noreferrer"
             className="ml-2 transition duration-200 ease-in-out hover:scale-110"
           >
             <img
               className="w-8 md:w-12"
-              src={`./images/${theme}_nav_github.png`}
+              src={imageUrl(`${theme}_nav_github.png`)}
               alt="github"
             />
-          </a>
-          <a
+          </ExternalLink>
+          <ExternalLink
             href={linkedInProfileUrl}
-            target="_blank"
-            rel="noopener noreferrer"
             className="ml-2 transition duration-200 ease-in-out hover:scale-110"
           >
             <img
               className="w-8 md:w-12"
-              src={`./images/${theme}_nav_linkedIn.png`}
+              src={imageUrl(`${theme}_nav_linkedIn.png`)}
               alt="LinkedIn"
             />
-          </a>
+          </ExternalLink>
           <button
             data-collapse-toggle="navbar-cta"
             type="button"

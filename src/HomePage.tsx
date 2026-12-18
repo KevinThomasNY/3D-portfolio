@@ -7,25 +7,40 @@ import Contact from "./components/Contact";
 import Technologies from "./components/Technologies";
 import TechnologyFactory from "./components/TechnologyFactory";
 import Footer from "./components/Footer";
-import type { Theme } from "./types";
+import {
+  DEFAULT_THEME,
+  THEME,
+  THEME_STORAGE_KEY,
+  applyDarkModeClass,
+  oppositeTheme,
+  type Theme,
+} from "./theme";
+
+// Page background behind the scrollbar track, per theme.
+const SCROLLBAR_TRACK_COLOR: Record<Theme, string> = {
+  [THEME.Dark]: "#1C1C1C",
+  [THEME.Light]: "#F8F9FA",
+};
 
 export default function HomePage() {
   const [theme, setTheme] = useState<Theme>(() => {
-    return (localStorage.getItem("theme") as Theme | null) ?? "dark";
+    return (
+      (localStorage.getItem(THEME_STORAGE_KEY) as Theme | null) ?? DEFAULT_THEME
+    );
   });
 
   useEffect(() => {
-    localStorage.setItem("theme", theme);
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.style.setProperty(
       "--scrollbar-track-background",
-      theme === "dark" ? "#1C1C1C" : "#F8F9FA"
+      SCROLLBAR_TRACK_COLOR[theme]
     );
-    document.documentElement.classList.toggle("dark", theme === "dark");
+    applyDarkModeClass(theme);
   }, [theme]);
 
   const handleThemeSwitch = () => {
-    setTheme((currentTheme) => (currentTheme === "dark" ? "light" : "dark"));
+    setTheme(oppositeTheme);
   };
   return (
     <>

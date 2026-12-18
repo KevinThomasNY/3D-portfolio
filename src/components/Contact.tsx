@@ -11,6 +11,7 @@ import emailjs from "@emailjs/browser";
 import useElementVisibility from "../hooks/useElementVisibility";
 import useMediaQuery from "../hooks/useMediaQuery";
 import type { ThemeProps } from "../types";
+import { LAZY_SCENE_ROOT_MARGIN, MEDIA_QUERY } from "../constants";
 
 interface FloatingField {
   name: string;
@@ -24,8 +25,10 @@ const Mail = lazy(() => import("./canvas/Mail"));
 
 export default function Contact({ theme }: ThemeProps) {
   const form = useRef<HTMLFormElement>(null);
-  const [contactRef, isContactVisible] = useElementVisibility("300px");
-  const isTwoColumnLayout = useMediaQuery("(min-width: 1024px)");
+  const [contactRef, isContactVisible] = useElementVisibility(
+    LAZY_SCENE_ROOT_MARGIN
+  );
+  const isTwoColumnLayout = useMediaQuery(MEDIA_QUERY.Large);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");

@@ -1,4 +1,8 @@
 import type { ProjectBase } from "../types";
+import { imageUrl } from "../constants";
+import { githubRepoUrl } from "../profileLinks";
+import ExternalLink from "./ExternalLink";
+import SectionHeading from "./SectionHeading";
 
 interface ProjectCard extends ProjectBase {
   id: number;
@@ -14,9 +18,9 @@ const projectsData: ProjectCard[] = [
     description:
       "A Next.js based website that allows you to discover popular movies and TV shows. Data is fetched from the The Movie Database (TMDb) API. You can search both movies and TV shows.",
     technologies: ["Next.js", "Tailwind CSS"],
-    githubLink: "https://github.com/KevinThomasNY/Movie-App",
+    githubLink: githubRepoUrl("Movie-App"),
     liveLink: "https://movie-app-kevin.vercel.app/",
-    image: "./images/movie_app.png",
+    image: imageUrl("movie_app.png"),
     alt: "Movie App screenshot",
   },
   {
@@ -25,10 +29,9 @@ const projectsData: ProjectCard[] = [
     description:
       "This mobile app was built using Android Studio. The app stores a persons contact information. Based on users age the app will return information such as: can the user drive, vote, and rent a car. Google Maps API was added. This allows users to use Google Maps through the app.",
     technologies: ["Android Studio", "Kotlin", "SQLite"],
-    githubLink:
-      "https://github.com/KevinThomasNY/Contact-Information-Android-App-",
+    githubLink: githubRepoUrl("Contact-Information-Android-App-"),
     liveLink: "https://contact-app-android.netlify.app/",
-    image: "./images/android_app.jpg",
+    image: imageUrl("android_app.jpg"),
     alt: "Android Contact App showing two locations on Google Maps",
   },
   {
@@ -37,9 +40,9 @@ const projectsData: ProjectCard[] = [
     description:
       "This 3D model was created using Blender for a System Design and Implementation class. You can use the mouse to rotate the Winterhold University model. The model features animated fans, a flowing waterfall, and ambient lighting.",
     technologies: ["React", "React-three-fiber", "Tailwind CSS"],
-    githubLink: "https://github.com/KevinThomasNY/Winterhold-3D-Model",
+    githubLink: githubRepoUrl("Winterhold-3D-Model"),
     liveLink: "https://winterhold-3d-model.vercel.app/",
-    image: "./images/winterhold_model.jpg",
+    image: imageUrl("winterhold_model.jpg"),
     alt: "Winterhold University 3D model with twin towers and a cyan bridge",
   },
   {
@@ -48,9 +51,9 @@ const projectsData: ProjectCard[] = [
     description:
       "This website renders 3D-Donuts. You can move the camera around with left & right click. Use the scroll wheel to zoom in & out. The donut model was created in Blender. You can download the donut model from GitHub.",
     technologies: ["JavaScript", "Three.js"],
-    githubLink: "https://github.com/KevinThomasNY/3D-Donut",
+    githubLink: githubRepoUrl("3D-Donut"),
     liveLink: "https://3-d-donut.vercel.app/",
-    image: "./images/donut.png",
+    image: imageUrl("donut.png"),
     alt: "Donut screenshot",
   },
   {
@@ -61,7 +64,7 @@ const projectsData: ProjectCard[] = [
     technologies: ["Next.js", "Styled Components"],
     githubLink: null,
     liveLink: "https://v1.kevinthomas.app/",
-    image: "./images/portfolio.png",
+    image: imageUrl("portfolio.png"),
     alt: "Portfolio screenshot",
     fullWidth: true,
   },
@@ -70,7 +73,7 @@ const projectsData: ProjectCard[] = [
 export default function Cards() {
   return (
     <div className="mx-auto max-w-6xl p-4 pt-32">
-      <h1 className="text-4xl md:pb-12 md:text-6xl">More Projects</h1>
+      <SectionHeading>More Projects</SectionHeading>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-12">
         {projectsData.map((project) => (
           <div
@@ -79,11 +82,7 @@ export default function Cards() {
               project.fullWidth ? "md:col-span-2" : ""
             }`}
           >
-            <a
-              href={project.liveLink}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <ExternalLink href={project.liveLink}>
               <img
                 className={`w-full rounded-t-lg ${
                   project.fullWidth ? "" : "aspect-[8/5] object-cover"
@@ -91,7 +90,7 @@ export default function Cards() {
                 src={project.image}
                 alt={project.alt}
               />
-            </a>
+            </ExternalLink>
             <div className="p-5">
               <h5 className="mb-2 text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
                 {project.name}
@@ -111,10 +110,8 @@ export default function Cards() {
 
               <br />
               {project.githubLink != null && (
-                <a
+                <ExternalLink
                   href={project.githubLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
                   className="mr-4 mt-4  inline-flex items-center justify-center  rounded-lg bg-accent-green px-3 py-2 text-center text-sm font-medium text-white  hover:bg-dark-green focus:outline-none focus:ring-4 focus:ring-green-700"
                 >
                   Code
@@ -132,13 +129,11 @@ export default function Cards() {
                       d="M4.5 12h15m0 0l-6.75-6.75M19.5 12l-6.75 6.75"
                     />
                   </svg>
-                </a>
+                </ExternalLink>
               )}
 
-              <a
+              <ExternalLink
                 href={project.liveLink}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="mt-4 inline-flex  items-center justify-center rounded-lg bg-blue-700 px-3 py-2 text-center text-sm font-medium text-white hover:bg-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-300 dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800"
               >
                 Live Site
@@ -156,7 +151,7 @@ export default function Cards() {
                     d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"
                   />
                 </svg>
-              </a>
+              </ExternalLink>
             </div>
           </div>
         ))}

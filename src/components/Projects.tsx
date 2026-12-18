@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ProjectBase, Theme, ThemeProps } from "../types";
+import type { ProjectBase, ThemeProps } from "../types";
+import { SECTION_ID, imageUrl } from "../constants";
+import { GITHUB_REPO } from "../profileLinks";
+import { oppositeTheme, type Theme } from "../theme";
+import ExternalLink from "./ExternalLink";
+import SectionHeading from "./SectionHeading";
 
 interface FeaturedProject extends ProjectBase {
   githubLink: string;
@@ -36,8 +41,8 @@ const PROJECTS: FeaturedProject[] = [
     description:
       "A full stack application for securely managing passwords. Built with React, TypeScript, Node.js, and Express.js. Uses Drizzle ORM with SQLite for data persistence, featuring user authentication, encrypted password storage, and a modern UI with Tailwind CSS.",
     technologies: ["React", "TypeScript", "Nodejs", "Express-js", "SQLite"],
-    githubLink: "https://github.com/KevinThomasNY/password-manager",
-    image: "./images/password_manager.png",
+    githubLink: GITHUB_REPO.PasswordManager,
+    image: imageUrl("password_manager.png"),
     alt: "Password Manager screenshot",
     bgColor: "bg-accent-purple",
   },
@@ -46,8 +51,8 @@ const PROJECTS: FeaturedProject[] = [
     description:
       "The Maze Game is a 2D Java game that includes randomly generated mazes. Each level presents players with progressively complex and challenging obstacles.",
     technologies: ["Java"],
-    githubLink: "https://github.com/KevinThomasNY/java-2d-game",
-    image: "./images/maze_game.png",
+    githubLink: GITHUB_REPO.MazeGame,
+    image: imageUrl("maze_game.png"),
     alt: "Java screenshot",
     bgColor: "bg-dark-green",
   },
@@ -56,18 +61,28 @@ const PROJECTS: FeaturedProject[] = [
     description:
       "This is a full stack website built for a System Design and Implementation class. The goal was to create a college registration system. There are 4 different logins: student, faculty, researcher, and admin.",
     technologies: ["JavaScript", "MySQL", "PHP"],
-    githubLink: "https://github.com/KevinThomasNY/Winterhold-University",
-    image: "./images/winterhold.png",
+    githubLink: GITHUB_REPO.WinterholdUniversity,
+    image: imageUrl("winterhold.png"),
     alt: "Winterhold University website screenshot",
     bgColor: "bg-accent-purple",
   },
 ];
 
+// Technologies whose icon is an SVG. Every other icon is a PNG logo.
+const SVG_TECH_ICONS = [
+  "java",
+  "react",
+  "nodejs",
+  "express-js",
+  "typescript",
+  "sqlite",
+];
+
 function getTechIcon(tech: string): string {
   const techLower = tech.toLowerCase();
-  const svgIcons = ["java", "react", "nodejs", "express-js", "typescript", "sqlite"];
-  if (svgIcons.includes(techLower)) return `./images/icons8-${techLower}.svg`;
-  return `./images/logos_${techLower}.png`;
+  if (SVG_TECH_ICONS.includes(techLower))
+    return imageUrl(`icons8-${techLower}.svg`);
+  return imageUrl(`logos_${techLower}.png`);
 }
 
 function ProjectImage({ project, onOpen }: ProjectImageProps) {
@@ -157,19 +172,18 @@ function ImageModal({ project, isOpen, onClose }: ImageModalProps) {
 
 function ProjectLink({ href, iconSrc, alt }: ProjectLinkProps) {
   return (
-    <a
+    <ExternalLink
       href={href}
-      target="_blank"
-      rel="noopener noreferrer"
       className="mr-2 inline-block transition duration-200 ease-in-out hover:scale-110"
     >
       <img className="w-8 md:w-9" src={iconSrc} alt={alt} />
-    </a>
+    </ExternalLink>
   );
 }
 
 function Project({ project, theme, onImageOpen }: ProjectProps) {
-  const iconVariant = theme === "dark" ? "light" : "dark";
+  // Icons contrast with the page, so they use the other theme's artwork.
+  const iconVariant = oppositeTheme(theme);
 
   return (
     <div className="md:pb-16 grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
@@ -186,13 +200,13 @@ function Project({ project, theme, onImageOpen }: ProjectProps) {
         <div>
           <ProjectLink
             href={project.githubLink}
-            iconSrc={`./images/logos_github_${iconVariant}.png`}
+            iconSrc={imageUrl(`logos_github_${iconVariant}.png`)}
             alt="github"
           />
           {project.liveLink && (
             <ProjectLink
               href={project.liveLink}
-              iconSrc={`./images/logos_live_site_${iconVariant}.png`}
+              iconSrc={imageUrl(`logos_live_site_${iconVariant}.png`)}
               alt="live site"
             />
           )}
@@ -214,8 +228,8 @@ export default function Projects({ theme }: ThemeProps) {
   };
 
   return (
-    <section id="projects" className="mx-auto max-w-6xl p-4">
-      <h1 className="text-4xl md:pb-12 md:text-6xl">Projects</h1>
+    <section id={SECTION_ID.Projects} className="mx-auto max-w-6xl p-4">
+      <SectionHeading>Projects</SectionHeading>
       <div className="space-y-16">
         {PROJECTS.map((project) => (
           <Project

@@ -1,11 +1,15 @@
 import { lazy, Suspense } from "react";
 import useElementVisibility from "../hooks/useElementVisibility";
 import type { ThemeProps } from "../types";
+import { LAZY_SCENE_ROOT_MARGIN } from "../constants";
+import ExternalLink from "./ExternalLink";
+
+const EMPLOYER_URL = "https://valorpaytech.com/";
 
 const Laptop = lazy(() => import("./canvas/Laptop"));
 
 export default function Hero({ theme }: ThemeProps) {
-  const [heroRef, isHeroVisible] = useElementVisibility("300px");
+  const [heroRef, isHeroVisible] = useElementVisibility(LAZY_SCENE_ROOT_MARGIN);
 
   return (
     <>
@@ -19,14 +23,12 @@ export default function Hero({ theme }: ThemeProps) {
             <p className="pb-16 text-base md:pb-64 md:text-lg">
               I am a{" "}
               <span className="text-accent-purple">Software Engineer</span> at{" "}
-              <a
-                href="https://valorpaytech.com/"
-                target="_blank"
-                rel="noopener noreferrer"
+              <ExternalLink
+                href={EMPLOYER_URL}
                 className="text-blue-500 hover:underline"
               >
                 Valor PayTech
-              </a>{" "}
+              </ExternalLink>{" "}
               passionate about building user-friendly web apps based in New
               York.
             </p>
