@@ -17,7 +17,17 @@ import {
   HiX,
 } from "react-icons/hi";
 import useMediaQuery from "../../hooks/useMediaQuery";
+import { MEDIA_QUERY } from "../../constants";
+import { THEME } from "../../theme";
+import ExternalLink from "../ExternalLink";
 import { jobs, wrap } from "./jobs";
+import {
+  ASSET_VERSION,
+  BAKED_SIZE,
+  FACTORY_ASSET_DIR,
+  HD_BAKED_WIDTH,
+  HIT_PAD,
+} from "./constants";
 import type { Player } from "./player";
 import type { Channel, QrBox, StagePoint } from "./types";
 import type { ThemeProps } from "../../types";
@@ -39,6 +49,40 @@ const DIAL_KEYS: Partial<Record<string, number>> = {
   Enter: 1,
   " ": 1,
 };
+
+// Keys that jump straight to the first or last showcase.
+const DIAL_JUMPS: Partial<Record<string, { job: number; direction: number }>> =
+  {
+    Home: { job: 0, direction: -1 },
+    End: { job: jobs.length - 1, direction: 1 },
+  };
+
+// Dial drag, in fractions of the dial's width unless noted.
+const DIAL_DRAG = {
+  // A tap left of this point steps back, anywhere else steps forward.
+  backZone: 0.38,
+  // Turn per width dragged, and the furthest the dial turns.
+  gain: 1.4,
+  maxTurn: 0.58,
+  // A drag shorter than this, in pixels, counts as a tap.
+  tapSlopPx: 8,
+} as const;
+
+// Distances from the viewport, in pixels, at which the poster appears and
+// the live player starts loading.
+const APPROACH_PX = { poster: 600, player: 200 } as const;
+
+const POINTER_CURSOR = "pointer";
+// The QR outline sits this far outside the code.
+const OUTLINE_INSET_PX = 3;
+
+const POSTER_DIR = `${FACTORY_ASSET_DIR}/posters`;
+// Where the pause key sits in the poster, in poster pixels.
+const POSTER_KEY = { left: 172, top: 510, width: 136, height: 54 } as const;
+
+function percentOf(part: number, whole: number): string {
+  return `${(part / whole) * 100}%`;
+}
 
 const focus =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-green";
@@ -88,9 +132,9 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
   const [live, setLive] = useState(false);
   const [failed, setFailed] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const near = useApproach(stage, 600);
-  const load = useApproach(stage, 200);
+  const reduced = useMediaQuery(MEDIA_QUERY.ReducedMotion);
+  const near = useApproach(stage, APPROACH_PX.poster);
+  const load = useApproach(stage, APPROACH_PX.player);
   const still = reduced || failed;
   const enabled = load && !still;
   const active = enabled && live;
@@ -164,22 +208,25 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
       id: e.pointerId,
       x: e.clientX,
       width,
-      direction: e.clientX < left + width * 0.38 ? -1 : 1,
+      direction: e.clientX < left + width * DIAL_DRAG.backZone ? -1 : 1,
     };
     effect("wheel", 1);
   }
   function moveDrag(e: PointerEvent<HTMLElement>) {
     const grip = drag.current;
     if (grip?.id !== e.pointerId) return;
-    const turn = ((e.clientX - grip.x) * 1.4) / grip.width;
-    effect("turn", Math.max(-0.58, Math.min(0.58, turn)));
+    const turn = ((e.clientX - grip.x) * DIAL_DRAG.gain) / grip.width;
+    effect(
+      "turn",
+      Math.max(-DIAL_DRAG.maxTurn, Math.min(DIAL_DRAG.maxTurn, turn))
+    );
   }
   function endDrag(e: PointerEvent<HTMLElement>) {
     const grip = drag.current;
     if (grip?.id !== e.pointerId) return;
     const dx = e.clientX - grip.x;
     drag.current = null;
-    step(Math.abs(dx) > 8 ? Math.sign(dx) : grip.direction);
+    step(Math.abs(dx) > DIAL_DRAG.tapSlopPx ? Math.sign(dx) : grip.direction);
   }
   function resetDrag() {
     drag.current = null;
@@ -188,30 +235,30 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
   }
   function onDialKey(e: KeyboardEvent<HTMLElement>) {
     const direction = DIAL_KEYS[e.key];
-    if (!direction && !["Home", "End"].includes(e.key)) return;
+    const jump = DIAL_JUMPS[e.key];
+    if (!direction && !jump) return;
     e.preventDefault();
     if (direction) step(direction);
-    else
-      select(e.key === "Home" ? 0 : jobs.length - 1, e.key === "Home" ? -1 : 1);
+    else if (jump) select(jump.job, jump.direction);
   }
   // Easter egg: the tiny carton QR outlines on hover and opens a scannable copy.
   function showOutline(box: QrBox | null) {
     const el = outline.current;
     if (!el || !stage.current) return;
-    stage.current.style.cursor = box || droneOver.current ? "pointer" : "";
+    stage.current.style.cursor = box || droneOver.current ? POINTER_CURSOR : "";
     el.style.opacity = box ? "1" : "0";
     if (!box) return;
-    el.style.left = `calc(${box.x * 100}% - 3px)`;
-    el.style.top = `calc(${box.y * 100}% - 3px)`;
-    el.style.width = `calc(${box.width * 100}% + 6px)`;
-    el.style.height = `calc(${box.height * 100}% + 6px)`;
+    el.style.left = `calc(${box.x * 100}% - ${OUTLINE_INSET_PX}px)`;
+    el.style.top = `calc(${box.y * 100}% - ${OUTLINE_INSET_PX}px)`;
+    el.style.width = `calc(${box.width * 100}% + ${OUTLINE_INSET_PX * 2}px)`;
+    el.style.height = `calc(${box.height * 100}% + ${OUTLINE_INSET_PX * 2}px)`;
   }
   // Easter egg: the drone reacts to a click. Only reported with drone life on.
   function showDrone(over: boolean) {
     droneOver.current = over;
     if (!stage.current) return;
     const qr = outline.current?.style.opacity === "1";
-    stage.current.style.cursor = over || qr ? "pointer" : "";
+    stage.current.style.cursor = over || qr ? POINTER_CURSOR : "";
   }
   function stagePoint(e: MouseEvent<HTMLElement>): StagePoint {
     const rect = stage.current!.getBoundingClientRect();
@@ -227,10 +274,16 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
   function openQr(e: MouseEvent<HTMLElement>) {
     if (!active) return;
     // Touch has no hover, so allow a slightly larger tap target there.
-    const mouse = stage.current!.style.cursor === "pointer";
-    const box = player.current?.qrAt(stagePoint(e), mouse ? 0.004 : 0.012);
+    const mouse = stage.current!.style.cursor === POINTER_CURSOR;
+    const box = player.current?.qrAt(
+      stagePoint(e),
+      mouse ? HIT_PAD.qr.mouse : HIT_PAD.qr.touch
+    );
     if (!box || box.job < 0) {
-      player.current?.poke?.(stagePoint(e), mouse ? 0 : 0.01);
+      player.current?.poke?.(
+        stagePoint(e),
+        mouse ? HIT_PAD.drone.mouse : HIT_PAD.drone.touch
+      );
       return;
     }
     setQrJob(box.job);
@@ -238,13 +291,10 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
   }
   function glance(e: PointerEvent<HTMLElement>) {
     if (!active || paused || drag.current || e.pointerType !== "mouse") return;
-    const rect = stage.current!.getBoundingClientRect();
-    player.current?.look({
-      x: (e.clientX - rect.left) / rect.width,
-      y: (e.clientY - rect.top) / rect.height,
-    });
+    player.current?.look(stagePoint(e));
   }
-  const poster = `/factory/posters/${job}-${theme}`;
+  const poster = `${POSTER_DIR}/${job}-${theme}`;
+  const posterVersion = `?v=${ASSET_VERSION.poster}`;
   const PlayIcon = paused ? HiPlay : HiPause;
   const label = paused ? "Resume" : "Pause";
   return (
@@ -265,14 +315,12 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
         </div>
         <h2 className="-my-1 flex min-h-[44px] items-center text-lg font-semibold leading-6 md:text-xl">
           {current.href ? (
-            <a
+            <ExternalLink
               className={
                 "inline-flex min-h-[44px] items-center gap-2 rounded hover:underline " +
                 focus
               }
               href={current.href}
-              target="_blank"
-              rel="noopener noreferrer"
               aria-label={current.title + " on GitHub (opens in a new tab)"}
             >
               {current.title}
@@ -280,7 +328,7 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
                 aria-hidden="true"
                 className="h-4 w-4 shrink-0 text-green-700 dark:text-accent-green"
               />
-            </a>
+            </ExternalLink>
           ) : (
             current.title
           )}
@@ -321,10 +369,10 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
             key={job + theme}
             alt={current.title + " technology assembly line"}
             sizes="(min-width: 1152px) 1120px, calc(100vw - 32px)"
-            srcSet={`${poster}.webp?v=warm1 1248w, ${poster}-hd.webp?v=warm1 2240w`}
-            src={poster + ".webp?v=warm1"}
-            width="1248"
-            height="660"
+            srcSet={`${poster}.webp${posterVersion} ${BAKED_SIZE.width}w, ${poster}-hd.webp${posterVersion} ${HD_BAKED_WIDTH}w`}
+            src={`${poster}.webp${posterVersion}`}
+            width={BAKED_SIZE.width}
+            height={BAKED_SIZE.height}
             className="absolute inset-0 h-full w-full"
           />
         )}
@@ -335,14 +383,14 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
             aria-hidden="true"
             className="pointer-events-none absolute"
             style={{
-              left: `${(172 / 1248) * 100}%`,
-              top: `${(510 / 660) * 100}%`,
-              width: `${(136 / 1248) * 100}%`,
-              height: `${(54 / 660) * 100}%`,
-              backgroundImage: "url(/factory/posters/keys.webp?v=kt4)",
+              left: percentOf(POSTER_KEY.left, BAKED_SIZE.width),
+              top: percentOf(POSTER_KEY.top, BAKED_SIZE.height),
+              width: percentOf(POSTER_KEY.width, BAKED_SIZE.width),
+              height: percentOf(POSTER_KEY.height, BAKED_SIZE.height),
+              backgroundImage: `url(${POSTER_DIR}/keys.webp?v=${ASSET_VERSION.posterKeys})`,
               backgroundSize: "200% 200%",
               backgroundPosition: `${still ? "right" : "left"} ${
-                theme === "dark" ? "top" : "bottom"
+                theme === THEME.Dark ? "top" : "bottom"
               }`,
             }}
           />
@@ -460,24 +508,22 @@ export default function TechnologyFactory({ theme }: ThemeProps) {
               <HiX aria-hidden="true" className="h-5 w-5" />
             </button>
             <img
-              src={`/factory/qr/${qrJob}.svg`}
+              src={`${FACTORY_ASSET_DIR}/qr/${qrJob}.svg`}
               alt={"QR code for " + jobs[qrJob].title}
               width="200"
               height="200"
               className="h-[200px] w-[200px] rounded-lg bg-white"
             />
             <p className="text-sm font-semibold">{jobs[qrJob].title}</p>
-            <a
+            <ExternalLink
               href={jobs[qrJob].labelHref ?? jobs[qrJob].href}
-              target="_blank"
-              rel="noopener noreferrer"
               className={
                 "-mt-2 rounded text-xs text-gray-500 hover:text-green-700 hover:underline dark:text-gray-400 dark:hover:text-accent-green " +
                 focus
               }
             >
               Open on {jobs[qrJob].href ? "GitHub" : "LinkedIn"}
-            </a>
+            </ExternalLink>
           </div>
         )}
       </dialog>

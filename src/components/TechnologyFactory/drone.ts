@@ -7,6 +7,7 @@ import {
   type Object3D,
 } from "three";
 import type { Pose } from "./types";
+import { EYE_REACH, MODEL_NODE, TAKE_FPS } from "./constants";
 
 // Drone personality, enabled by features.droneLife. Everything here is layered
 // on top of the authored take each draw and undone right after the render, so
@@ -21,10 +22,36 @@ import type { Pose } from "./types";
 const { clamp, lerp, smoothstep } = MathUtils;
 // Spec: body pitch ≤3° in travel, zero at grip and release.
 const PITCH = (3 * Math.PI) / 180;
-const EYE_X = 0.0036,
-  EYE_Y = 0.0017;
+const EYE_X = EYE_REACH.x,
+  EYE_Y = EYE_REACH.y;
 const HOP = 0.0028;
+// Durations, in milliseconds.
 const POKE = 1600;
+const POKE_COOLDOWN = 700;
+const WAKE = 450;
+const DOZE = 2700;
+const BLINK = 180;
+const DOUBLE_BLINK = 430;
+// Second blink of a double blink starts this long after the first.
+const DOUBLE_BLINK_GAP = 250;
+const DOUBLE_BLINK_CHANCE = 0.18;
+// Start time for a move that has not happened yet.
+const NEVER = -1e9;
+// How far a full blink squashes the eyes, as a fraction of their height.
+const BLINK_SQUASH = 0.9;
+// The happy squint: eyes up and to the side, narrowed.
+const SQUINT = { x: 0.0028, y: 0.0007, scale: 0.42 } as const;
+// Pads closer than this to a grip are holding that payload.
+const GRIP_DISTANCE = 0.0015;
+
+// Time of the next blink: a base delay after now, plus a random spread.
+function blinkTime(now: number, base: number, spread: number): number {
+  return now + base + Math.random() * spread;
+}
+// The first blink, at load and once the drone is first drawn.
+function firstBlinkTime(now: number): number {
+  return blinkTime(now, 1800, 2500);
+}
 
 // Trailing weighted average: gives the body a little inertia.
 function trail(values: Float32Array, taps: number): Float32Array {
@@ -46,7 +73,7 @@ function blinkAt(ms: number): number {
   if (ms < 0) return 0;
   if (ms < 60) return ms / 60;
   if (ms < 100) return 1;
-  if (ms < 180) return 1 - (ms - 100) / 80;
+  if (ms < BLINK) return 1 - (ms - 100) / 80;
   return 0;
 }
 // Startled hop height at ms since the poke.
@@ -70,11 +97,11 @@ export function createDroneLife(
 ) {
   // The take always contains these nodes. A missing one throws, and the
   // player then falls back to the original drone.
-  const drone = root.getObjectByName("Drone")!;
-  const eyes = root.getObjectByName("Eyes")!;
-  const pad = root.getObjectByName("GEO_Pad_L")!;
-  const carton = root.getObjectByName("Carton")!;
-  const payloads = ["Payload_L", "Payload_C", "Payload_R"].map(
+  const drone = root.getObjectByName(MODEL_NODE.Drone)!;
+  const eyes = root.getObjectByName(MODEL_NODE.Eyes)!;
+  const pad = root.getObjectByName(MODEL_NODE.DronePad)!;
+  const carton = root.getObjectByName(MODEL_NODE.Carton)!;
+  const payloads = MODEL_NODE.Payloads.map(
     (name) => root.getObjectByName(name)!
   );
   const grips: { node: Object3D; payload: number }[] = [];
@@ -96,7 +123,7 @@ export function createDroneLife(
   const a = new Vector3(),
     b = new Vector3();
   for (let f = 0; f < n; f++) {
-    mixer.setTime(f / 30);
+    mixer.setTime(f / TAKE_FPS);
     px[f] = drone.position.x;
     py[f] = drone.position.y;
     pz[f] = drone.position.z;
@@ -113,7 +140,7 @@ export function createDroneLife(
       }
     }
     reach[f] = best;
-    carry[f] = best < 0.0015 ? held : -1;
+    carry[f] = best < GRIP_DISTANCE ? held : -1;
     shipZ[f] = carton.position.z;
   }
   const at = (array: ArrayLike<number>, f: number) => array[clamp(f, 0, n - 1)];
@@ -172,7 +199,7 @@ export function createDroneLife(
     const closing = at(reach, f + 4) < reach[f] - 1e-4;
     const focus =
       carry[f] < 0 && closing
-        ? (1 - smoothstep(reach[f], 0.0015, 0.03)) * (1 - perch[f])
+        ? (1 - smoothstep(reach[f], GRIP_DISTANCE, 0.03)) * (1 - perch[f])
         : 0;
     lookX[f] = EYE_X * Math.tanh(dx / 0.05);
     lookY[f] = lerp(EYE_Y * Math.tanh(dy / 0.025), -EYE_Y, focus);
@@ -198,13 +225,13 @@ export function createDroneLife(
   const rest = eyes.position.clone();
 
   // Time-driven state, in performance.now() milliseconds.
-  let nextBlink = performance.now() + 1800 + Math.random() * 2500,
-    blinkStart = -1e9,
-    blinkEnd = -1e9,
+  let nextBlink = firstBlinkTime(performance.now()),
+    blinkStart = NEVER,
+    blinkEnd = NEVER,
     twice = false,
-    pokeAt = -1e9,
-    dozeAt = -1e9,
-    wakeAt = -1e9,
+    pokeAt = NEVER,
+    dozeAt = NEVER,
+    wakeAt = NEVER,
     dozing = false,
     started = false;
 
@@ -249,21 +276,21 @@ export function createDroneLife(
     // Loading can outlast the first blink delay. Never blink at the handoff.
     if (!started) {
       started = true;
-      nextBlink = Math.max(nextBlink, now + 1800 + Math.random() * 2500);
+      nextBlink = Math.max(nextBlink, firstBlinkTime(now));
     }
     const poke = now - pokeAt;
     const poking = poke < POKE;
     if (!paused && !poking && now >= nextBlink) {
       blinkStart = now;
-      twice = Math.random() < 0.18;
-      blinkEnd = now + (twice ? 430 : 180);
-      nextBlink = now + 2400 + Math.random() * 3600;
+      twice = Math.random() < DOUBLE_BLINK_CHANCE;
+      blinkEnd = now + (twice ? DOUBLE_BLINK : BLINK);
+      nextBlink = blinkTime(now, 2400, 3600);
     }
 
     // Body: lean about the drone's own centre, bob while hovering free, hop
     // when poked. A held badge moves with the body so the grip never slips.
     const sway =
-      Math.sin((frame / 30) * ((2 * Math.PI) / 2.6)) *
+      Math.sin((frame / TAKE_FPS) * ((2 * Math.PI) / 2.6)) *
       0.0006 *
       sample(bob, frame);
     lift.set(0, sway + hopAt(poke), 0);
@@ -292,9 +319,9 @@ export function createDroneLife(
       sy = sample(shapeY, frame),
       sx = 1;
     const h = sample(happy, frame);
-    x = lerp(x, 0.0028, h);
-    y = lerp(y, 0.0007, h);
-    sy *= lerp(1, 0.42, h);
+    x = lerp(x, SQUINT.x, h);
+    y = lerp(y, SQUINT.y, h);
+    sy *= lerp(1, SQUINT.scale, h);
 
     // Pause: glance at the key, then doze off. Resume: wake with a pop.
     let sleepy = 0;
@@ -306,7 +333,7 @@ export function createDroneLife(
       sleepy = smoothstep(d, 1000, 2600);
     } else {
       const w = now - wakeAt;
-      if (w < 450) {
+      if (w < WAKE) {
         sleepy = 1 - smoothstep(w, 0, 180);
         sy *= 1 + 0.12 * Math.sin(Math.PI * clamp((w - 120) / 330, 0, 1));
       }
@@ -320,20 +347,20 @@ export function createDroneLife(
       sy *= 1 + 0.22 * wide;
       sx *= 1 + 0.06 * wide;
       const closed = blinkAt(poke - 170);
-      sy *= 1 - 0.9 * closed;
+      sy *= 1 - BLINK_SQUASH * closed;
       const grin =
         smoothstep(poke, 380, 480) * (1 - smoothstep(poke, 1150, 1450));
       x = lerp(x, 0, grin);
-      y = lerp(y, 0.0007, grin);
-      sy *= lerp(1, 0.42, grin);
+      y = lerp(y, SQUINT.y, grin);
+      sy *= lerp(1, SQUINT.scale, grin);
     }
     sy *= lerp(1, 0.3, sleepy);
 
     const closed = Math.max(
       blinkAt(now - blinkStart),
-      twice ? blinkAt(now - blinkStart - 250) : 0
+      twice ? blinkAt(now - blinkStart - DOUBLE_BLINK_GAP) : 0
     );
-    sy *= 1 - 0.9 * closed;
+    sy *= 1 - BLINK_SQUASH * closed;
     sx *= 1 + 0.05 * closed;
 
     eyes.position.x = clamp(
@@ -371,8 +398,8 @@ export function createDroneLife(
       return (
         now < blinkEnd ||
         now - pokeAt < POKE ||
-        (dozing && now - dozeAt < 2700) ||
-        (!dozing && now - wakeAt < 450)
+        (dozing && now - dozeAt < DOZE) ||
+        (!dozing && now - wakeAt < WAKE)
       );
     },
     nextBlink: () => nextBlink,
@@ -382,13 +409,13 @@ export function createDroneLife(
       if (on) dozeAt = now;
       else {
         wakeAt = now;
-        nextBlink = now + 1500 + Math.random() * 2000;
+        nextBlink = blinkTime(now, 1500, 2000);
       }
     },
     poke(now: number) {
-      if (now - pokeAt < 700) return false;
+      if (now - pokeAt < POKE_COOLDOWN) return false;
       pokeAt = now;
-      blinkStart = blinkEnd = -1e9;
+      blinkStart = blinkEnd = NEVER;
       return true;
     },
   };

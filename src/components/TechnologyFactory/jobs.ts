@@ -1,4 +1,4 @@
-import { githubProfileUrl, linkedInProfileUrl } from "../../profileLinks";
+import { GITHUB_REPO, linkedInProfileUrl } from "../../profileLinks";
 
 export interface Job {
   title: string;
@@ -16,19 +16,19 @@ export const jobs: readonly Job[] = [
   {
     title: "Password Manager",
     stack: "React · TypeScript · Node.js",
-    href: githubProfileUrl + "/password-manager",
+    href: GITHUB_REPO.PasswordManager,
     start: 0,
   },
   {
     title: "Maze Game",
     stack: "Java",
-    href: githubProfileUrl + "/java-2d-game",
+    href: GITHUB_REPO.MazeGame,
     start: 600,
   },
   {
     title: "Winterhold University",
     stack: "JavaScript · PHP · MySQL",
-    href: githubProfileUrl + "/Winterhold-University",
+    href: GITHUB_REPO.WinterholdUniversity,
     start: 1080,
   },
   {

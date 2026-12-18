@@ -14,6 +14,13 @@ import type { Pose } from "./types";
 const BLEND_MS = 420;
 const TURN_MS = 250;
 const RETURN_MS = 410;
+// How far the dial swings during a change, and how far the caption slides in.
+const DIAL_SWING = 0.48;
+const CAPTION_SLIDE_PX = 7;
+const CAPTION_START_OPACITY = 0.25;
+const CAPTION_EASING = "cubic-bezier(.22,.61,.36,1)";
+// Draw the blend over everything else in the scene.
+const OVERLAY_RENDER_ORDER = 100;
 const ease = (t: number) => t * t * (3 - 2 * t);
 
 // Manual changes share the player's clock. Keep one frozen GPU frame just
@@ -64,7 +71,7 @@ export function createTransition(scene: Scene, renderer: WebGLRenderer) {
     })
   );
   layer.frustumCulled = false;
-  layer.renderOrder = 100;
+  layer.renderOrder = OVERLAY_RENDER_ORDER;
   // Include the blend shader in the player's initial compileAsync pass.
   layer.visible = false;
   scene.add(layer);
@@ -97,15 +104,18 @@ export function createTransition(scene: Scene, renderer: WebGLRenderer) {
       layer.visible = true;
       start = performance.now();
       from = turn;
-      peak = direction * 0.48;
+      peak = direction * DIAL_SWING;
       turning = true;
       captionMotion?.cancel();
       captionMotion = caption?.animate?.(
         [
-          { opacity: 0.25, transform: `translateX(${direction * 7}px)` },
+          {
+            opacity: CAPTION_START_OPACITY,
+            transform: `translateX(${direction * CAPTION_SLIDE_PX}px)`,
+          },
           { opacity: 1, transform: "translateX(0)" },
         ],
-        { duration: BLEND_MS, easing: "cubic-bezier(.22,.61,.36,1)" }
+        { duration: BLEND_MS, easing: CAPTION_EASING }
       );
     },
     update(time: number, pose: Pick<Pose, "turn">) {

@@ -1,6 +1,7 @@
 import {
   AnimationMixer,
   LoopOnce,
+  MathUtils,
   OrthographicCamera,
   Scene,
   Vector3,
@@ -19,6 +20,14 @@ import { createTransition, type Transition } from "./transition";
 import { createDroneLife, type DroneLife } from "./drone";
 import { features } from "./features";
 import { jobs, wrap } from "./jobs";
+import {
+  ASSET_VERSION,
+  FACTORY_ASSET_DIR,
+  HIT_PAD,
+  MODEL_NODE,
+  TAKE_FPS,
+  TAKE_FRAMES_PER_MS,
+} from "./constants";
 import type { Channel, Pose, QrBox, StagePoint } from "./types";
 import type { Theme } from "../../theme";
 import { isMesh, isSkinnedMesh } from "../../utils/sceneGraph";
@@ -40,9 +49,82 @@ interface Releasable {
   source?: Source;
 }
 
-const SHOWCASE = 210;
+interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+// Stage-fraction rectangle that a box covers on screen.
+interface ScreenBounds {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+// Frames into each job: where a selected job starts (seven seconds in), and
+// the still hold during which the drone watches the visitor.
+const SHOWCASE_SECONDS = 7;
+const SHOWCASE = SHOWCASE_SECONDS * TAKE_FPS;
 const HOLD_START = 196;
 const HOLD_END = 270;
+
+// Narrow screens draw fewer frames per second.
+const MOBILE_MAX_WIDTH = 640;
+const RENDER_FPS = { mobile: 24, desktop: 30 } as const;
+const MS_PER_SECOND = 1000;
+// A frame may run this many milliseconds early and still be drawn.
+const FRAME_SLACK_MS = 1;
+// Keep the mixer just inside the clip, so its last frame never clamps.
+const LAST_FRAME_MARGIN = 1.001;
+
+const CAMERA = {
+  left: -0.416,
+  right: 0.416,
+  top: 0.22,
+  bottom: -0.22,
+  near: 0.05,
+  far: 4,
+  position: [0.376, 0.613638, 1.931852],
+  tilt: -Math.PI / 12,
+} as const;
+
+// The pause key sinks this far when pressed.
+const KEY = { restZ: 0.087, travel: 0.0026 } as const;
+// Below this depth the carton sits inside the dark recess.
+const CARTON_HIDDEN_Z = -0.023;
+// Vertical hit padding scales with the stage's aspect ratio (about 1.9),
+// so the margin around the QR is even on screen.
+const QR_PAD_ASPECT = 1.9;
+// The drone's body and fans, in its local space.
+const DRONE_BOUNDS = {
+  min: { x: -0.046, y: -0.014, z: -0.018 },
+  max: { x: 0.046, y: 0.034, z: 0.024 },
+} as const;
+// Eye offset toward the pointer, from where the drone sits on the stage.
+const GAZE = {
+  centerX: 0.325,
+  centerY: 0.42,
+  gainX: 0.014,
+  gainY: 0.006,
+  maxX: 0.0038,
+  maxY: 0.0017,
+} as const;
+// With drone life, it watches the visitor while this much on its dock.
+const PERCH_WATCH_THRESHOLD = 0.01;
+// Each frame the pose moves this fraction of the way to its target, and
+// snaps once within tolerance.
+const POSE_EASING = {
+  rate: 0.48,
+  turnRate: 0.33,
+  eyeTolerance: 0.00008,
+  controlTolerance: 0.012,
+} as const;
+
+function isHolding(local: number): boolean {
+  return local >= HOLD_START && local < HOLD_END;
+}
 
 function releaseModel(root: Object3D) {
   const resources = new Set<Releasable>();
@@ -76,14 +158,22 @@ export function createPlayer(
     onDrone,
   }: PlayerOptions
 ) {
-  const mobile = window.innerWidth < 640;
-  const interval = 1000 / (mobile ? 24 : 30);
+  const mobile = window.innerWidth < MOBILE_MAX_WIDTH;
+  const fps = mobile ? RENDER_FPS.mobile : RENDER_FPS.desktop;
+  const interval = MS_PER_SECOND / fps;
   // These are assigned in open() and only used once the model is ready.
   let resolution: Resolution;
   const scene = new Scene();
-  const camera = new OrthographicCamera(-0.416, 0.416, 0.22, -0.22, 0.05, 4);
-  camera.position.set(0.376, 0.613638, 1.931852);
-  camera.rotation.x = -Math.PI / 12;
+  const camera = new OrthographicCamera(
+    CAMERA.left,
+    CAMERA.right,
+    CAMERA.top,
+    CAMERA.bottom,
+    CAMERA.near,
+    CAMERA.far
+  );
+  camera.position.set(...CAMERA.position);
+  camera.rotation.x = CAMERA.tilt;
 
   let renderer: WebGLRenderer,
     mixer: AnimationMixer,
@@ -123,17 +213,21 @@ export function createPlayer(
   function canDraw() {
     return ready && visible && !document.hidden && !disposed;
   }
+  // Frames since the current job started.
+  function localFrame() {
+    return frame - jobs[job].start;
+  }
   function draw() {
-    mixer.setTime(Math.min(frame, endFrame - 1.001) / 30);
+    mixer.setTime(Math.min(frame, endFrame - LAST_FRAME_MARGIN) / TAKE_FPS);
     const x = eyes.position.x,
       y = eyes.position.y;
-    const local = frame - jobs[job].start;
+    const local = localFrame();
     if (life) life.apply(frame, performance.now(), pose, paused);
-    else if (local >= HOLD_START && local < HOLD_END) {
+    else if (isHolding(local)) {
       eyes.position.x += pose.x;
       eyes.position.y += pose.y;
     }
-    key.position.z = 0.087 - pose.press * 0.0026;
+    key.position.z = KEY.restZ - pose.press * KEY.travel;
     studio.update(frame, local, paused, pose.key, pose.wheel, pose.turn);
     renderer.render(scene, camera);
     if (life) life.restore();
@@ -142,13 +236,13 @@ export function createPlayer(
     report();
   }
 
-  // Screen box of the visible QR in stage fractions, or null while the carton
-  // is away, inside the dark recess or not yet drawn.
-  function qrBox(): QrBox | null {
-    if (!presented || !carton || carton.position.z < -0.023) return null;
-    const label = labels.find((m) => m.visible);
-    if (!label) return null;
-    const { min, max }: Box3 = label.userData.qr;
+  // Project the eight corners of a local box and return the stage-fraction
+  // rectangle they cover in the last drawn frame.
+  function screenBounds(
+    min: Point3,
+    max: Point3,
+    object: Object3D
+  ): ScreenBounds {
     let x0 = 1,
       x1 = 0,
       y0 = 1,
@@ -160,7 +254,7 @@ export function createPlayer(
           i & 2 ? max.y : min.y,
           i & 4 ? max.z : min.z
         )
-        .applyMatrix4(label.matrixWorld)
+        .applyMatrix4(object.matrixWorld)
         .project(camera);
       const x = (corner.x + 1) / 2,
         y = (1 - corner.y) / 2;
@@ -169,6 +263,17 @@ export function createPlayer(
       y0 = Math.min(y0, y);
       y1 = Math.max(y1, y);
     }
+    return { x0, x1, y0, y1 };
+  }
+  // Screen box of the visible QR in stage fractions, or null while the carton
+  // is away, inside the dark recess or not yet drawn.
+  function qrBox(): QrBox | null {
+    if (!presented || !carton || carton.position.z < CARTON_HIDDEN_Z)
+      return null;
+    const label = labels.find((m) => m.visible);
+    if (!label) return null;
+    const { min, max }: Box3 = label.userData.qr;
+    const { x0, x1, y0, y1 } = screenBounds(min, max, label);
     if (x1 <= 0 || x0 >= 1 || y1 <= 0 || y0 >= 1) return null;
     return {
       x: x0,
@@ -178,40 +283,28 @@ export function createPlayer(
       job: label.userData.job,
     };
   }
-  function qrAt(position: StagePoint | null, pad = 0.004): QrBox | null {
+  function qrAt(
+    position: StagePoint | null,
+    pad: number = HIT_PAD.qr.mouse
+  ): QrBox | null {
     if (!position) return null;
     const box = qrBox();
     if (!box) return null;
     const inside =
       position.x >= box.x - pad &&
       position.x <= box.x + box.width + pad &&
-      position.y >= box.y - pad * 1.9 &&
-      position.y <= box.y + box.height + pad * 1.9;
+      position.y >= box.y - pad * QR_PAD_ASPECT &&
+      position.y <= box.y + box.height + pad * QR_PAD_ASPECT;
     return inside ? box : null;
   }
   // Screen box of the drone's body and fans, like qrBox.
   function droneAt(position: StagePoint | null, pad = 0): boolean {
     if (!life || !presented || !position) return false;
-    let x0 = 1,
-      x1 = 0,
-      y0 = 1,
-      y1 = 0;
-    for (let i = 0; i < 8; i++) {
-      corner
-        .set(
-          i & 1 ? 0.046 : -0.046,
-          i & 2 ? 0.034 : -0.014,
-          i & 4 ? 0.024 : -0.018
-        )
-        .applyMatrix4(life.drone.matrixWorld)
-        .project(camera);
-      const x = (corner.x + 1) / 2,
-        y = (1 - corner.y) / 2;
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y);
-      y1 = Math.max(y1, y);
-    }
+    const { x0, x1, y0, y1 } = screenBounds(
+      DRONE_BOUNDS.min,
+      DRONE_BOUNDS.max,
+      life.drone
+    );
     return (
       position.x >= x0 - pad &&
       position.x <= x1 + pad &&
@@ -247,7 +340,7 @@ export function createPlayer(
     if (wake)
       frame = Math.min(
         jobs[job].start + HOLD_END,
-        frame + (performance.now() - holdStart) * 0.03
+        frame + (performance.now() - holdStart) * TAKE_FRAMES_PER_MS
       );
     clearTimeout(wake);
     clearTimeout(lifeTimer);
@@ -274,7 +367,7 @@ export function createPlayer(
       due = 0;
       if (!life) pose.x = pose.y = target.x = target.y = 0;
       schedule();
-    }, (HOLD_END - local) / 0.03);
+    }, (HOLD_END - local) / TAKE_FRAMES_PER_MS);
   }
   function sync() {
     stop();
@@ -285,8 +378,8 @@ export function createPlayer(
       presented = true;
       onReady();
     }
-    const local = frame - jobs[job].start;
-    if (!paused && local >= HOLD_START && local < HOLD_END) hold(local);
+    const local = localFrame();
+    if (!paused && isHolding(local)) hold(local);
     if (
       transition.active ||
       (!paused && !wake) ||
@@ -298,36 +391,37 @@ export function createPlayer(
   }
 
   function gaze() {
-    const local = frame - jobs[job].start;
     // With drone life it watches the visitor whenever it sits on its dock.
     const watching = life
-      ? life.perch(frame) > 0.01
-      : local >= HOLD_START && local < HOLD_END;
+      ? life.perch(frame) > PERCH_WATCH_THRESHOLD
+      : isHolding(localFrame());
     if (pointer && !paused && watching) {
-      target.x = Math.max(
-        -0.0038,
-        Math.min(0.0038, (pointer.x - 0.325) * 0.014)
+      target.x = MathUtils.clamp(
+        (pointer.x - GAZE.centerX) * GAZE.gainX,
+        -GAZE.maxX,
+        GAZE.maxX
       );
-      target.y = Math.max(
-        -0.0017,
-        Math.min(0.0017, (0.42 - pointer.y) * 0.006)
+      target.y = MathUtils.clamp(
+        (GAZE.centerY - pointer.y) * GAZE.gainY,
+        -GAZE.maxY,
+        GAZE.maxY
       );
     } else target.x = target.y = 0;
   }
   function tick(t: number) {
     raf = 0;
     if (!canDraw()) return;
-    if (t + 1 < due) {
+    if (t + FRAME_SLACK_MS < due) {
       schedule();
       return;
     }
-    due = due ? Math.max(t + 1, due + interval) : t + interval;
+    due = due ? Math.max(t + FRAME_SLACK_MS, due + interval) : t + interval;
     if (!paused && !wake) {
       if (previous) {
         const delta = t - previous;
         resolution.sample(delta);
         if (disposed) return;
-        frame += delta * 0.03;
+        frame += delta * TAKE_FRAMES_PER_MS;
       }
       previous = t;
       if (frame >= (jobs[job + 1]?.start ?? endFrame)) {
@@ -335,8 +429,8 @@ export function createPlayer(
         frame = jobs[job].start;
         onJob(job);
       }
-      const local = frame - jobs[job].start;
-      if (local >= HOLD_START && local < HOLD_END) hold(local);
+      const local = localFrame();
+      if (isHolding(local)) hold(local);
     }
     gaze();
     if (transition.active) transition.update(t, pose);
@@ -344,9 +438,14 @@ export function createPlayer(
     for (const channel of channels) {
       if (channel === "turn" && transition.turning) continue;
       const delta = target[channel] - pose[channel];
-      const tolerance = channel === "x" || channel === "y" ? 0.00008 : 0.012;
+      const tolerance =
+        channel === "x" || channel === "y"
+          ? POSE_EASING.eyeTolerance
+          : POSE_EASING.controlTolerance;
       if (Math.abs(delta) > tolerance) {
-        pose[channel] += delta * (channel === "turn" ? 0.33 : 0.48);
+        pose[channel] +=
+          delta *
+          (channel === "turn" ? POSE_EASING.turnRate : POSE_EASING.rate);
         settling = true;
       } else pose[channel] = target[channel];
     }
@@ -403,12 +502,13 @@ export function createPlayer(
     });
     if (!context) throw new Error("WebGL2 unavailable");
     renderer = new WebGLRenderer({ canvas, context, antialias: true });
-    resolution = createResolution(renderer, canvas, mobile ? 24 : 30, fail);
+    resolution = createResolution(renderer, canvas, fps, fail);
     resolution.fit();
     const tier = mobile ? "mobile" : "desktop";
-    const response = await fetch("/factory/" + tier + ".glb?v=kt4", {
-      signal,
-    });
+    const response = await fetch(
+      `${FACTORY_ASSET_DIR}/${tier}.glb?v=${ASSET_VERSION.model}`,
+      { signal }
+    );
     if (!response.ok) throw new Error("Failed to load factory model");
     const model = await new GLTFLoader()
       .setMeshoptDecoder(MeshoptDecoder)
@@ -419,12 +519,12 @@ export function createPlayer(
     }
     root = model.scene;
     scene.add(root);
-    carton = root.getObjectByName("Carton");
-    eyes = root.getObjectByName("Eyes")!;
-    key = root.getObjectByName("GEO_Pause_Button")!;
+    carton = root.getObjectByName(MODEL_NODE.Carton);
+    eyes = root.getObjectByName(MODEL_NODE.Eyes)!;
+    key = root.getObjectByName(MODEL_NODE.PauseKey)!;
     mixer = new AnimationMixer(root);
     const clip = model.animations[0];
-    endFrame = Math.round(clip.duration * 30) + 1;
+    endFrame = Math.round(clip.duration * TAKE_FPS) + 1;
     const action = mixer.clipAction(clip);
     action.setLoop(LoopOnce, 1);
     action.clampWhenFinished = true;

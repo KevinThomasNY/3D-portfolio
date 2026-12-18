@@ -1,6 +1,14 @@
 import * as T from "three";
-import type { Theme } from "../../theme";
+import { THEME, type Theme } from "../../theme";
 import { isMesh, isSkinnedMesh } from "../../utils/sceneGraph";
+import {
+  ASSET_VERSION,
+  BAKED_SIZE,
+  EYE_REACH,
+  FACTORY_ASSET_DIR,
+  MODEL_NODE,
+} from "./constants";
+import { jobs } from "./jobs";
 
 // Uniforms shared by every studio material. Each material gets a copy of this
 // object, so all of them point at the same uniform values.
@@ -36,15 +44,69 @@ interface StudioOptions {
   baking?: boolean;
 }
 
+// Shader variants. Each one is a #define that selects a branch of the
+// studio shaders below.
+const SHADER_TAG = {
+  Badge: "BADGE",
+  Belt: "BELT",
+  Box: "BOX",
+  Detail: "DETAIL",
+  Drum: "DRUM",
+  Key: "KEY",
+  Label: "LABEL",
+  Machine: "MACHINE",
+  Packing: "PACKING",
+  Wheel: "WHEEL",
+  Wrap: "WRAP",
+} as const;
+
+type ShaderTag = (typeof SHADER_TAG)[keyof typeof SHADER_TAG];
+
 // Shader variant for each named mesh. Unlisted meshes use DETAIL.
-const MESH_TAGS: Partial<Record<string, string>> = {
-  BeltSurface: "BELT",
-  GEO_Thumbwheel_Surface: "WHEEL",
-  GEO_Pause_Button_Surface: "KEY",
-  CartonAssembly: "BOX",
-  Mechanism: "MACHINE",
-  Rollers: "DRUM",
+const MESH_TAGS: Partial<Record<string, ShaderTag>> = {
+  BeltSurface: SHADER_TAG.Belt,
+  GEO_Thumbwheel_Surface: SHADER_TAG.Wheel,
+  GEO_Pause_Button_Surface: SHADER_TAG.Key,
+  CartonAssembly: SHADER_TAG.Box,
+  Mechanism: SHADER_TAG.Machine,
+  Rollers: SHADER_TAG.Drum,
 };
+
+// Name fragments that mark the carton's label and wrap meshes.
+const CARTON_LABEL_SUFFIX = "_Carton";
+const CARTON_WRAP_MARKER = "_Wrap_";
+
+// Housing triangles in front of this depth form the original embossed legend.
+const HOUSING_LEGEND_Z = 0.0907;
+
+// The carton label's QR print, enlarged about its own centre. It shares the
+// label mesh with the stamp and is the only ink below 22 mm on the wall.
+const QR_PRINT = {
+  maxY: 0.022,
+  centerX: 0.0345,
+  centerY: 0.0115,
+  scale: 1.3,
+} as const;
+
+// userData.printRows encodes the packing monogram as rows of text.
+const PRINT_ROW_SEPARATOR = "/";
+const PRINT_INK = "#";
+
+// The print head sweeps a badge during part of each job, in frames since the
+// job started. The Maze Game job sweeps its single badge only once.
+const SCAN = {
+  start: 50,
+  end: 154,
+  period: 40,
+  on: 14,
+  off: 32,
+  fade: 3,
+} as const;
+const SINGLE_SCAN_JOB = 1;
+const SINGLE_SCAN = { start: 95, end: 109 } as const;
+
+// A turn of the dial pulls the drone's eyes toward it.
+const DIAL_GLANCE = { start: 0.04, full: 0.42 } as const;
 
 // Fixed orthographic camera. The studio render supplies the static radiance,
 // while the original housing still occludes moving geometry in the depth buffer.
@@ -435,15 +497,15 @@ export function createStudio(
   scene: T.Scene,
   root: T.Object3D,
   canvas: HTMLCanvasElement,
-  { path = "/factory/studio", baking = false }: StudioOptions = {}
+  { path = `${FACTORY_ASSET_DIR}/studio`, baking = false }: StudioOptions = {}
 ) {
   const texture = new T.TextureLoader();
   const cache = new Map<string, Promise<T.Texture>>();
-  let hd = canvas.width > 1248;
+  let hd = canvas.width > BAKED_SIZE.width;
   function load(name: string): Promise<T.Texture> {
     if (!cache.has(name)) {
       const image = texture
-        .loadAsync(`${path}/${name}.webp?v=dock1`)
+        .loadAsync(`${path}/${name}.webp?v=${ASSET_VERSION.studio}`)
         .then((value) => {
           value.colorSpace = T.SRGBColorSpace;
           value.generateMipmaps = false;
@@ -489,29 +551,27 @@ export function createStudio(
   backdrop.renderOrder = -100;
   scene.add(backdrop);
   // The factory model always contains these nodes.
-  const belt = root.getObjectByName("Belt_Phase")!,
-    head = root.getObjectByName("Print_Z")!,
-    carton = root.getObjectByName("Carton")!,
-    spool = root.getObjectByName("GEO_Spool")!,
-    bot = root.getObjectByName("Drone")!,
-    eyes = root.getObjectByName("Eyes")!;
-  const stands = ["Puck_L", "Puck_C", "Puck_R"].map(
-    (n) => root.getObjectByName(n)!
-  );
+  const belt = root.getObjectByName(MODEL_NODE.Belt)!,
+    head = root.getObjectByName(MODEL_NODE.PrintHead)!,
+    carton = root.getObjectByName(MODEL_NODE.Carton)!,
+    spool = root.getObjectByName(MODEL_NODE.Spool)!,
+    bot = root.getObjectByName(MODEL_NODE.Drone)!,
+    eyes = root.getObjectByName(MODEL_NODE.Eyes)!;
+  const stands = MODEL_NODE.Stands.map((n) => root.getObjectByName(n)!);
   const cuts: { node: T.Object3D; cut: T.IUniform<number> }[] = [],
     animated: T.Mesh[] = [];
   root.traverse((m) => {
     if (!isMesh(m)) return;
     m.frustumCulled = false;
     if (m.userData.frames) animated.push(m);
-    if (m.name === "Housing") {
+    if (m.name === MODEL_NODE.Housing) {
       // Remove just the original embossed legend from depth, keeping the bezel.
       const geo = m.geometry,
         idx = geo.index!.array,
         pos = geo.attributes.position;
       const keep: number[] = [];
       for (let i = 0; i < idx.length; i += 3) {
-        if (pos.getZ(idx[i]) > 0.0907) continue;
+        if (pos.getZ(idx[i]) > HOUSING_LEGEND_Z) continue;
         keep.push(idx[i], idx[i + 1], idx[i + 2]);
       }
       geo.setIndex(keep);
@@ -523,20 +583,21 @@ export function createStudio(
       return;
     }
     const reveal = m.userData.reveal;
-    let tag = reveal ? "BADGE" : MESH_TAGS[m.name] || "DETAIL";
-    if (m.name.endsWith("_Carton")) {
-      tag = "LABEL";
-      // Enlarge the QR print slightly about its own centre. It shares this
-      // mesh with the stamp and is the only ink below 22 mm on the wall.
+    let tag: ShaderTag = reveal
+      ? SHADER_TAG.Badge
+      : MESH_TAGS[m.name] || SHADER_TAG.Detail;
+    if (m.name.endsWith(CARTON_LABEL_SUFFIX)) {
+      tag = SHADER_TAG.Label;
+      // Enlarge the QR print slightly about its own centre.
       const pos = m.geometry.attributes.position;
       const qr = new T.Box3();
       for (let i = 0; i < pos.count; i++) {
         const y = pos.getY(i);
-        if (y >= 0.022) continue;
+        if (y >= QR_PRINT.maxY) continue;
         pos.setXY(
           i,
-          0.0345 + (pos.getX(i) - 0.0345) * 1.3,
-          0.0115 + (y - 0.0115) * 1.3
+          QR_PRINT.centerX + (pos.getX(i) - QR_PRINT.centerX) * QR_PRINT.scale,
+          QR_PRINT.centerY + (y - QR_PRINT.centerY) * QR_PRINT.scale
         );
         qr.expandByPoint(new T.Vector3().fromBufferAttribute(pos, i));
       }
@@ -544,12 +605,12 @@ export function createStudio(
       // The player projects this box to find the QR on screen.
       m.userData.qr = qr;
     }
-    if (m.name.includes("_Wrap_")) tag = "WRAP";
+    if (m.name.includes(CARTON_WRAP_MARKER)) tag = SHADER_TAG.Wrap;
     if (m.userData.printRows) {
-      tag = "PACKING";
-      const rows: string[] = m.userData.printRows.split("/");
+      tag = SHADER_TAG.Packing;
+      const rows: string[] = m.userData.printRows.split(PRINT_ROW_SEPARATOR);
       const pixels = Uint8Array.from(rows.join(""), (ch) =>
-        ch === "#" ? 255 : 0
+        ch === PRINT_INK ? 255 : 0
       );
       const repeat = new T.DataTexture(
         pixels,
@@ -562,7 +623,7 @@ export function createStudio(
       repeat.needsUpdate = true;
       u.monogram.value = repeat;
     }
-    if (tag === "MACHINE" && isSkinnedMesh(m)) {
+    if (tag === SHADER_TAG.Machine && isSkinnedMesh(m)) {
       const { bones } = m.skeleton;
       u.applicatorJoint = { value: bones.indexOf(spool.parent as T.Bone) };
       u.feed = { value: 0 };
@@ -591,7 +652,7 @@ export function createStudio(
   u.art.value!.minFilter = T.LinearMipmapLinearFilter;
   const mask = baking
     ? null
-    : texture.loadAsync(`${path}/relief.webp?v=seated`);
+    : texture.loadAsync(`${path}/relief.webp?v=${ASSET_VERSION.relief}`);
   let request = 0;
   async function theme(name: Theme): Promise<boolean> {
     const id = ++request;
@@ -607,7 +668,7 @@ export function createStudio(
     if (map.value !== base) map.value?.dispose();
     if (u.caps.value !== caps) u.caps.value?.dispose();
     map.value = base;
-    u.daylight.value = +(name === "light");
+    u.daylight.value = +(name === THEME.Light);
     u.caps.value = caps;
     u.relief.value = shadow;
     return true;
@@ -649,23 +710,34 @@ export function createStudio(
     // The player restores the mixer pose after drawing. A turn briefly
     // catches the drone's attention before cursor tracking takes over.
     if (turn && !paused) {
-      const glance = T.MathUtils.smoothstep(Math.abs(turn), 0.04, 0.42);
+      const glance = T.MathUtils.smoothstep(
+        Math.abs(turn),
+        DIAL_GLANCE.start,
+        DIAL_GLANCE.full
+      );
       eyes.position.x = T.MathUtils.lerp(
         eyes.position.x,
-        Math.sign(turn) * 0.0036,
+        Math.sign(turn) * EYE_REACH.x,
         glance
       );
     }
     u.headX.value = head.parent!.position.x;
     u.headY.value = head.position.y + head.parent!.position.y;
-    const pass = local % 40;
+    const pass = local % SCAN.period;
+    const inSingleScanJob =
+      f >= jobs[SINGLE_SCAN_JOB].start && f < jobs[SINGLE_SCAN_JOB + 1].start;
     u.scan.value =
-      local > 50 &&
-      local < 154 &&
-      pass > 14 &&
-      pass < 32 &&
-      (f < 600 || f >= 1080 || (local >= 95 && local <= 109))
-        ? Math.min(1, (pass - 14) / 3, (32 - pass) / 3)
+      local > SCAN.start &&
+      local < SCAN.end &&
+      pass > SCAN.on &&
+      pass < SCAN.off &&
+      (!inSingleScanJob ||
+        (local >= SINGLE_SCAN.start && local <= SINGLE_SCAN.end))
+        ? Math.min(
+            1,
+            (pass - SCAN.on) / SCAN.fade,
+            (SCAN.off - pass) / SCAN.fade
+          )
         : 0;
   }
   function dispose() {
@@ -684,7 +756,7 @@ export function createStudio(
   // Upgrade once if the tab moves to a denser display. Never download an
   // additional lower-resolution texture just because the viewport shrank.
   function upgrade(name: Theme, redraw: () => void) {
-    if (hd || canvas.width <= 1248) return;
+    if (hd || canvas.width <= BAKED_SIZE.width) return;
     hd = true;
     theme(name)
       .then((changed) => {
