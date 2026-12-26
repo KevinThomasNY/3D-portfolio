@@ -52,8 +52,9 @@ const PROJECTS: FeaturedProject[] = [
       "The Maze Game is a 2D Java game that includes randomly generated mazes. Each level presents players with progressively complex and challenging obstacles.",
     technologies: ["Java"],
     githubLink: GITHUB_REPO.MazeGame,
+    liveLink: "https://finding-biscuit.vercel.app/",
     image: imageUrl("maze_game.png"),
-    alt: "Java screenshot",
+    alt: "Finding Biscuit maze game screenshot",
     bgColor: "bg-dark-green",
   },
   {
