@@ -8,7 +8,9 @@ export interface ThemeProps {
 export interface ProjectBase {
   name: string;
   description: string;
-  technologies: string[];
+}
+
+export interface ProjectImage {
   image: string;
   alt: string;
 }

@@ -47,7 +47,7 @@ export default function HomePage() {
       <Navbar theme={theme} toggleTheme={handleThemeSwitch} />
       <div className="bg-off-white dark:bg-dark-bg dark:text-white">
         <Hero theme={theme} />
-        <Projects theme={theme} />
+        <Projects />
         <Cards />
         <Technologies />
         <TechnologyFactory theme={theme} />

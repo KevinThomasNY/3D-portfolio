@@ -6,6 +6,11 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Keeps the page still behind an open dialog. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
 .error-page {
   background-image: radial-gradient(
       circle at 78% 45%,

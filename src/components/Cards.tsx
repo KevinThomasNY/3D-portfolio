@@ -1,11 +1,12 @@
-import type { ProjectBase } from "../types";
+import type { ProjectBase, ProjectImage } from "../types";
 import { imageUrl } from "../constants";
 import { githubRepoUrl } from "../profileLinks";
 import ExternalLink from "./ExternalLink";
 import SectionHeading from "./SectionHeading";
 
-interface ProjectCard extends ProjectBase {
+interface ProjectCard extends ProjectBase, ProjectImage {
   id: number;
+  technologies: string[];
   githubLink: string | null;
   liveLink: string;
   fullWidth?: boolean;
